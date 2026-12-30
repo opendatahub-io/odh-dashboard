@@ -15,6 +15,11 @@ on:
       - 'manifests/distributions/rhaii/**'
       - 'distributions/core-bff/docs/bootstrap-contract.md'
       - 'dashboard-operator/go.mod'
+      # The SVG checker's test compares its lists with this doc.
+      - 'docs/branding-svg-allow-list.md'
+      # The page branding tests render these templates.
+      - 'frontend/src/index.html'
+      - 'distributions/maas-portal/src/index.html'
 
   pull_request:
     paths:
@@ -31,6 +36,11 @@ on:
       - 'manifests/distributions/rhaii/**'
       - 'distributions/core-bff/docs/bootstrap-contract.md'
       - 'dashboard-operator/go.mod'
+      # The SVG checker's test compares its lists with this doc.
+      - 'docs/branding-svg-allow-list.md'
+      # The page branding tests render these templates.
+      - 'frontend/src/index.html'
+      - 'distributions/maas-portal/src/index.html'
 
 permissions:
   contents: read

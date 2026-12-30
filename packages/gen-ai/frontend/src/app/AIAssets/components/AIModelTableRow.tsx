@@ -168,7 +168,7 @@ const AIModelTableRow: React.FC<AIModelTableRowProps> = ({
                 setIsEndpointModalOpen(true);
               }}
             >
-              View
+              Access details
             </Button>
           ) : (
             <Label

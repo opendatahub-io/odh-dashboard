@@ -5,10 +5,25 @@ import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { ProjectsContext } from '@odh-dashboard/ui-core/context/ProjectsContext';
 import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import WorkingProjectSelector from '@odh-dashboard/ui-core/components/projectSelector/WorkingProjectSelector';
+import { WORKING_PROJECT_REVIEW_EVENT } from '#~/const';
 import useNotification from '#~/utilities/useNotification';
 import { AILabel } from '#~/pages/projects/screens/projects/AILabel';
 import EmptyProjects from '#~/pages/projects/screens/projects/EmptyProjects';
 import ManageProjectModal from '#~/pages/projects/screens/projects/ManageProjectModal';
+
+const getProjectNameFromReviewEvent = (event: Event): string | undefined => {
+  if (!(event instanceof CustomEvent)) {
+    return undefined;
+  }
+
+  const { detail } = event;
+  return typeof detail === 'object' &&
+    detail !== null &&
+    'projectName' in detail &&
+    typeof detail.projectName === 'string'
+    ? detail.projectName
+    : undefined;
+};
 
 const createProjectResource: AccessReviewResourceAttributes = {
   group: 'project.openshift.io',
@@ -56,6 +71,19 @@ const MastheadProjectSelector: React.FC = () => {
     }
   }, [pendingNotificationProjectName, workingProjects, notification]);
 
+  React.useEffect(() => {
+    const handleReviewRequest = (event: Event) => {
+      const projectName = getProjectNameFromReviewEvent(event);
+      if (!projectName) {
+        return;
+      }
+      setPendingProjectName(projectName);
+      setPendingNotificationProjectName(projectName);
+    };
+    window.addEventListener(WORKING_PROJECT_REVIEW_EVENT, handleReviewRequest);
+    return () => window.removeEventListener(WORKING_PROJECT_REVIEW_EVENT, handleReviewRequest);
+  }, []);
+
   return (
     <>
       <WorkingProjectSelector
@@ -91,12 +119,7 @@ const MastheadProjectSelector: React.FC = () => {
           if (project.name === activeProject?.name) {
             return;
           }
-          notification.info(
-            'Working project updated',
-            <>
-              You&apos;re now working in <strong>{project.displayName || project.name}</strong>.
-            </>,
-          );
+          notification.info(`Now working in ${project.displayName || project.name}`);
         }}
         onCreateProject={permissionsLoaded && allowCreate ? () => setCreation('create') : undefined}
       />

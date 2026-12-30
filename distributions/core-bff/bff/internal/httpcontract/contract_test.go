@@ -201,6 +201,33 @@ func TestUnversionedNativeFailuresKeepConsumerFields(t *testing.T) {
 	}
 }
 
+// WriteMessage keeps the catalog code and the request correlation and carries the handler's text.
+func TestWriteMessage(t *testing.T) {
+	spec, err := openapi3.NewLoader().LoadFromFile("../../openapi/src/core-bff.yaml")
+	require.NoError(t, err)
+	for _, tc := range []struct {
+		status, want int
+		code         string
+	}{
+		{http.StatusConflict, http.StatusConflict, "CONFLICT"},
+		{http.StatusBadRequest, http.StatusBadRequest, "BAD_REQUEST"},
+		{http.StatusOK, http.StatusInternalServerError, "INTERNAL_SERVER_ERROR"},
+	} {
+		w := httptest.NewRecorder()
+		WriteMessage(w, httptest.NewRequest(http.MethodPut, "/api/v1/branding/settings", nil), tc.status, "fixed text")
+		require.Equal(t, tc.want, w.Code)
+		var body struct{ Error ErrorPayload }
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+		require.Equal(t, tc.code, body.Error.Code)
+		require.Equal(t, "fixed text", body.Error.Message)
+		require.NotEmpty(t, body.Error.RequestID)
+		require.Equal(t, body.Error.RequestID, w.Header().Get("X-Request-ID"))
+		var raw any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &raw))
+		require.NoError(t, spec.Components.Schemas["ErrorResponse"].Value.VisitJSON(raw))
+	}
+}
+
 func TestVersionedNativeErrorCodesMatchSchema(t *testing.T) {
 	spec, err := openapi3.NewLoader().LoadFromFile("../../openapi/src/core-bff.yaml")
 	require.NoError(t, err)

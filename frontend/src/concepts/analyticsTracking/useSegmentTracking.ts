@@ -1,13 +1,10 @@
 import React from 'react';
-import { useSegmentSetup } from '@odh-dashboard/analytics';
+import { redHatSegmentEndpoints, useSegmentSetup } from '@odh-dashboard/analytics';
 import { useAppContext } from '#~/app/AppContext';
 import { useAppSelector } from '#~/redux/hooks';
 import { fireIdentifyEvent, firePageEvent } from '#~/concepts/analyticsTracking/segmentIOUtils';
 import { useTrackUser } from '#~/concepts/analyticsTracking/useTrackUser';
 import { useWatchSegmentKey } from './useWatchSegmentKey';
-
-const SEGMENT_CDN_URL = 'https://console.redhat.com/connections/cdn';
-const SEGMENT_API_HOST = 'console.redhat.com/connections/api/v1';
 
 export const useSegmentTracking = (): void => {
   const { segmentKey, loaded, loadError } = useWatchSegmentKey();
@@ -21,8 +18,7 @@ export const useSegmentTracking = (): void => {
 
   useSegmentSetup({
     segmentKey,
-    cdnURL: SEGMENT_CDN_URL,
-    apiHost: SEGMENT_API_HOST,
+    ...redHatSegmentEndpoints,
     ready: isReady,
     enabled: !disableTrackingConfig,
     clusterID: clusterID ?? '',

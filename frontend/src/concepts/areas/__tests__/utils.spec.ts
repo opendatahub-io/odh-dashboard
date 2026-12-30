@@ -1,12 +1,40 @@
-import { DataScienceStackComponent, SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import {
+  DataScienceStackComponent,
+  type FeatureFlag,
+  SupportedArea,
+} from '@odh-dashboard/plugin-core/areas';
 import type { DataScienceClusterKindStatus } from '@odh-dashboard/k8s-core';
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockDsciStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDsciStatus';
-import { SupportedAreasStateMap } from '#~/concepts/areas/const';
+import { getAreaStateMap, SupportedAreasStateMap } from '#~/concepts/areas/const';
 import { isAreaAvailable } from '#~/concepts/areas/utils';
 
 describe('isAreaAvailable', () => {
+  it.each([
+    [null, false],
+    [mockDscStatus({ components: { workbenches: { managementState: 'Managed' } } }), false],
+    [mockDscStatus({ components: { workbenchesV2: { managementState: 'Removed' } } }), false],
+    [mockDscStatus({ components: { workbenchesV2: { managementState: 'Managed' } } }), true],
+  ] as const)('gates notebooks on DSC Workspaces (%j)', (dsc, enabled) => {
+    // Published remotes can still reference flags removed from the host's types.
+    const internalStateMap = getAreaStateMap([
+      {
+        type: 'app.area',
+        properties: {
+          id: SupportedArea.PLUGIN_NOTEBOOKS,
+          featureFlags: ['workbenchesV2' as FeatureFlag],
+        },
+      },
+    ]);
+    expect(
+      isAreaAvailable(SupportedArea.PLUGIN_NOTEBOOKS, mockDashboardConfig({}).spec, dsc, null, {
+        internalStateMap,
+        flagState: {},
+      }).status,
+    ).toBe(enabled);
+  });
+
   describe('community plugins settings', () => {
     it('should show the settings area when the dashboard feature flag is not disabled', () => {
       const isAvailable = isAreaAvailable(

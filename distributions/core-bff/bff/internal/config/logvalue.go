@@ -26,10 +26,12 @@ func (c EnvConfig) LogValue() slog.Value {
 		slog.String("operatorNamespace", c.OperatorNamespace),
 		slog.String("workbenchNamespace", c.WorkbenchNamespace),
 		slog.String("dashboardConfigName", c.DashboardConfigName),
+		slog.Int("namespaceCandidates", len(c.NamespaceCandidates)),
 		slog.String("enabledAppsCM", c.EnabledAppsCM),
 		slog.Bool("staticAssetsDirSet", c.StaticAssetsDir != ""),
 		slog.String("logLevel", c.LogLevel.String()),
 		slog.Bool("productionProfile", c.IsProductionProfile()),
+		slog.String("brandingUI", c.BrandingUI),
 
 		slog.Group("auth",
 			slog.String("method", c.AuthMethod),

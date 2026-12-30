@@ -24,6 +24,8 @@ import type { useYamlViewSession } from './yaml/useYamlViewSession';
 import { isYamlDirty } from './yaml/yamlUtils';
 import { useModelDeploymentSubmit } from './deploying/useModelDeploymentSubmit';
 import { shouldShowPreconfigureStep as calcShouldShowPreconfigureStep } from './utils';
+import ProjectChangeConfirmation from './ProjectChangeConfirmation';
+import { deploymentsLegacyPath } from '../global/deploymentsPaths';
 import { InitialWizardFormData, WizardStepTitle } from '../../shared/types/form-data';
 import { Deployment } from '../../../extension-points';
 import type { DeploymentAssemblyResources } from '../../../extension-points/deployment-wizard';
@@ -133,12 +135,14 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     initialData: initialDataFromYaml,
     yamlSubmitErrors,
     yamlToFormErrors,
+    hasImmutableIdentityError,
   } = useFormYamlResources({
-    existingDeployment: isAutoFallback ? existingDeployment : undefined,
+    existingDeployment,
     defaultNamespace: currentProjectName,
   });
 
   const handleSwitchToForm = (updateFormWithYaml: boolean) => {
+    clearSubmitError();
     const formDataFromYaml = initialDataFromYaml?.formData;
     // A content check, not a click check: form-only state (e.g. a typed Hugging Face token)
     // must survive a round-trip that didn't change the YAML
@@ -217,7 +221,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
               isYamlEmpty={!yaml?.yaml}
               viewMode={viewMode}
               yamlErrors={yamlToFormErrors}
-              canUpdateFormFromYaml={!!initialDataFromYaml?.formData}
+              canUpdateFormFromYaml={!!initialDataFromYaml?.formData && !hasImmutableIdentityError}
               isSwitchToFormLoading={!initialDataFromYaml?.loaded}
               // Fields re-initialize as their data loads (external data, hardware profiles,
               // connections); switching earlier snapshots stale YAML
@@ -240,6 +244,12 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
           ) : undefined
         }
       >
+        <ProjectChangeConfirmation
+          getProjectPath={deploymentsLegacyPath}
+          description={(projectName) =>
+            `Switching to ${projectName} will discard your progress in the model deployment wizard.`
+          }
+        />
         <ExternalDataLoader
           fields={wizardFormData.fields}
           initialData={wizardFormData.initialData}

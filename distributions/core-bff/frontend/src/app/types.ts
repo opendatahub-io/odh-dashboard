@@ -56,7 +56,7 @@ export type DashboardConfigResponse = {
 export type ClusterSettings = {
   pvcSize: number;
   cullerTimeout: number;
-  userTrackingEnabled: boolean;
+  userTrackingEnabled?: boolean;
   modelServingPlatformEnabled: { kServe: boolean; LLMd: boolean };
   isDistributedInferencingDefault?: boolean;
   defaultDeploymentStrategy?: string;

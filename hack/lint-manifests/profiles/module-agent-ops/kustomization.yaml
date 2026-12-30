@@ -1,0 +1,10 @@
+# Complete deployment context for one standalone module render. The controller
+# renders each module directory separately (module_deploy.go), not the
+# manifests/modules aggregate. Module manifests are namespace-free; the
+# controller injects ApplicationsNamespace. The RHOAI namespace is used here;
+# the ODH render differs only by that injected value.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/modules/agent-ops

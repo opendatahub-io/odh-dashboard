@@ -1,6 +1,12 @@
 import React from 'react';
 import { Link, Navigate } from 'react-router-dom';
-import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { ApplicationsPage, EmptyStateErrorMessage, InvalidProject } from '@odh-dashboard/ui-core';
+import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  requiresWorkingProjectSelection,
+  useWorkingProject,
+  WorkingProjectStatusValue,
+} from '@odh-dashboard/ui-core/context/WorkingProjectContext';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useTrackEvent } from '@odh-dashboard/analytics/react';
 import { Breadcrumb, BreadcrumbItem, Stack, StackItem } from '@patternfly/react-core';
@@ -34,6 +40,9 @@ import ExternalProvidersToolBar from './ExternalProvidersToolbar';
 import { filterExternalProviders, hasActiveExternalProvidersFilters } from './utils';
 
 const AllExternalProvidersPage: React.FC = () => {
+  const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
+    SupportedArea.UNIFIED_PROJECT_SELECTOR,
+  ).status;
   const trackEvent = useTrackEvent();
   const {
     externalProviders,
@@ -95,9 +104,22 @@ const AllExternalProvidersPage: React.FC = () => {
     [filterData],
   );
 
-  const { resolvedNamespace, noProjects, namespacesLoaded, namespacesLoadError, shouldRedirect } =
-    useExternalModelsNamespace();
-
+  const {
+    resolvedNamespace,
+    urlNamespace,
+    noProjects,
+    noProjectSelected,
+    namespacesLoaded,
+    namespacesLoadError,
+    shouldRedirect,
+    isRouteInvalid,
+  } = useExternalModelsNamespace();
+  const { status: workingProjectStatus } = useWorkingProject();
+  const hasTerminalProjectState = isRouteInvalid || noProjects || noProjectSelected;
+  const hasProjectSelectionState =
+    isUnifiedProjectSelectorEnabled &&
+    requiresWorkingProjectSelection(workingProjectStatus) &&
+    workingProjectStatus !== WorkingProjectStatusValue.Loading;
   if (shouldRedirect && resolvedNamespace) {
     return <Navigate to={externalProvidersManagementPath(resolvedNamespace)} replace />;
   }
@@ -132,25 +154,46 @@ const AllExternalProvidersPage: React.FC = () => {
         title="External providers"
         description={pageDescription}
         loaded={
-          namespacesLoaded && (noProjects || externalProvidersLoaded || !!externalProvidersError)
+          hasTerminalProjectState ||
+          hasProjectSelectionState ||
+          (namespacesLoaded && (externalProvidersLoaded || !!externalProvidersError))
         }
         loadError={namespacesLoadError || externalProvidersError}
         errorMessage="Error loading external providers"
-        empty={noProjects}
-        emptyStatePage={<NoProjectsPage />}
+        empty={noProjects || noProjectSelected || isRouteInvalid}
+        emptyStatePage={
+          isRouteInvalid ? (
+            <InvalidProject
+              namespace={urlNamespace}
+              getRedirectPath={externalProvidersManagementPath}
+              syncWorkingProject
+            />
+          ) : noProjectSelected ? (
+            <EmptyStateErrorMessage
+              title="Select a project to begin"
+              bodyText="Choose a project from the project selector to continue."
+            />
+          ) : (
+            <NoProjectsPage />
+          )
+        }
         breadcrumb={breadcrumb}
         provideChildrenPadding
         removeChildrenTopPadding
       >
         <Stack hasGutter data-testid="all-external-providers-page">
           <StackItem>
-            <MaaSExternalResourcesProjectSelector
-              namespace={resolvedNamespace || ''}
-              pathFunction={externalProvidersManagementPath}
-            />
+            {!isUnifiedProjectSelectorEnabled && (
+              <MaaSExternalResourcesProjectSelector
+                namespace={resolvedNamespace || ''}
+                pathFunction={externalProvidersManagementPath}
+              />
+            )}
           </StackItem>
           <StackItem>
             {!noProjects &&
+              !noProjectSelected &&
+              !isRouteInvalid &&
               resolvedNamespace &&
               externalProvidersLoaded &&
               !externalProvidersError &&

@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/util/validation"
+
+	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/branding"
 )
 
 // ValidationError collects every configuration problem found at startup so one
@@ -106,6 +108,13 @@ func (c EnvConfig) validateCore(add func(string, ...any)) {
 			PlatformOpenShift, PlatformXKS)
 	}
 
+	switch branding.UI(c.BrandingUI) {
+	case branding.UIDashboard, branding.UIPortal, branding.UINone:
+	default:
+		add("BRANDING_UI/--branding-ui is not a supported value (value omitted); it must be %q, %q, or empty for no branding",
+			branding.UIDashboard, branding.UIPortal)
+	}
+
 	switch c.AdmissionMode {
 	case AdmissionModeAuthResource, AdmissionModeAuthenticated, "":
 	default:
@@ -120,6 +129,12 @@ func (c EnvConfig) validateCore(add func(string, ...any)) {
 		add("DASHBOARD_CONFIG_NAME/--dashboard-config-name is empty; unset it to use the default %q, or name the OdhDashboardConfig instance", "odh-dashboard-config")
 	}
 	c.validateKubernetesNames(add)
+
+	for i, ns := range c.NamespaceCandidates {
+		if len(validation.IsDNS1123Label(ns)) != 0 {
+			add("NAMESPACE_CANDIDATES/--namespace-candidates entry %d is not a valid namespace name (value omitted)", i+1)
+		}
+	}
 
 	if strings.TrimSpace(c.StaticAssetsDir) == "" {
 		add("STATIC_ASSETS_DIR/--static-assets-dir is empty; the SPA asset root is required")

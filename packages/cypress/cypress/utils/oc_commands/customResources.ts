@@ -1,6 +1,7 @@
 import type { CommandLineResult } from '../../types';
 import { loadYamlFixture } from '../dataLoader';
 import { maskSensitiveInfo } from '../maskSensitiveInfo';
+import { replacePlaceholdersInYaml } from '../yaml_files';
 
 const replaceMetadataName = (yamlContent: string, resourceName: string): string => {
   const metadataNamePattern = /(^metadata:\s*\n\s+name:\s*)[^\n]+/m;
@@ -18,17 +19,20 @@ const replaceMetadataName = (yamlContent: string, resourceName: string): string 
  * @param resourceNamespace The namespace where the resource will be created.
  * @param customYamlPath The path to the YAML file defining the custom resource.
  * @param resourceName Optional metadata.name override for the resource.
+ * @param replacements Optional {{PLACEHOLDER}} values to substitute in the YAML before applying.
  * @returns A Cypress chainable that executes the command to create the resource.
  */
 export const createCustomResource = (
   resourceNamespace: string,
   customYamlPath: string,
   resourceName?: string,
+  replacements?: Record<string, string>,
 ): Cypress.Chainable<CommandLineResult> =>
   loadYamlFixture(customYamlPath).then((yamlContent) => {
-    const resourceYaml = resourceName
-      ? replaceMetadataName(yamlContent, resourceName)
-      : yamlContent;
+    const namedYaml = resourceName ? replaceMetadataName(yamlContent, resourceName) : yamlContent;
+    const resourceYaml = replacements
+      ? replacePlaceholdersInYaml(namedYaml, replacements)
+      : namedYaml;
 
     // Write the YAML content to a temporary file
     const tempFilePath = `/tmp/temp_${Date.now()}.yaml`;

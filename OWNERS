@@ -29,6 +29,7 @@ filters:
       - mlflow-approvers
       - distributions-approvers
       - ai-grid-approvers
+      - observability-approvers
 
   # Catchall for shared/root files and any path without a more specific owner.
   '.*':

@@ -367,7 +367,11 @@ const handleKeycloakLogin = (credentials: UserAuthConfig, destinationUrl: string
   const expectedOrigins = [...new Set([...getExpectedDashboardOrigins(), destination.origin])];
   cy.url({ timeout: 30000 }).should((currentUrl) => {
     const current = new URL(currentUrl);
-    expect(current.origin, 'Keycloak redirect origin').to.be.oneOf(expectedOrigins);
+    // Assert a boolean so a failed sign-in does not print the Keycloak origin.
+    expect(
+      expectedOrigins.includes(current.origin),
+      'browser left Keycloak and returned to an expected origin',
+    ).to.equal(true);
     expect(current.pathname).to.include(destination.pathname.replace(/\/$/, '') || '/');
     expect(current.pathname).to.not.match(/^\/oauth2(?:\/|$)/);
     expect(current.pathname).to.not.include('/oauth2/callback');

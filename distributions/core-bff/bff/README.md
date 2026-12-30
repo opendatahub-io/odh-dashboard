@@ -55,11 +55,13 @@ make run LOG_LEVEL=DEBUG
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (requires `DEV_MODE=true`; rejected at startup otherwise) |
 | `-mock-bff-clients` | `MOCK_BFF_CLIENTS` | Use mock BFF clients (no real HTTP calls to other BFFs) |
 | `-namespace` | `NAMESPACE` / `POD_NAMESPACE` / `OC_PROJECT` | K8s namespace for dashboard resources (default `opendatahub`, falls back to `POD_NAMESPACE`, then `OC_PROJECT`) |
+| `-namespace-candidates` | `NAMESPACE_CANDIDATES` | Comma-separated namespace names that xKS namespace discovery evaluates for callers who cannot list namespaces (default empty). Each must be a DNS-1123 label. Candidates grant nothing: a name is returned only when the caller's own access review allows `get` on that Namespace. See [namespace-discovery-contract.md](../docs/namespace-discovery-contract.md) |
 | `-operator-namespace` | `OPERATOR_NAMESPACE` | Preferred namespace for the data science operator Subscription (default empty); probes the configured namespace when set, then the platform default and, for ODH, `openshift-operators` |
 | `-workbench-namespace` | `WORKBENCH_NAMESPACE` | K8s namespace for workbenches (defaults to dashboard namespace) |
 | `-dashboard-config-name` | `DASHBOARD_CONFIG_NAME` | Name of the OdhDashboardConfig CR (default `odh-dashboard-config`) |
 | `-enabled-apps-cm` | `ENABLED_APPS_CM` | Name of the ConfigMap tracking enabled applications |
 | `-mf-remotes-config` | `MF_REMOTES_CONFIG` | Path to module federation remotes config file |
+| `-branding-ui` | `BRANDING_UI` | Which UI's brand to serve: `dashboard`, `portal`, or empty for none (default empty) |
 | `-model-serving-host` | `MODEL_SERVING_HOST` | Override URL for model-serving proxy target (default: auto-constructed from namespace). Not used on a confirmed xKS platform, where there is no proxy; it is still validated at startup (see `docs/model-serving-xks.md`). Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true`. A path is kept as the prefix routes are mounted under |
 | `-prometheus-host` | `PROMETHEUS_HOST` | Full Prometheus/Thanos host URL override. Must be an absolute base URL without a query or fragment; `https` unless `DEV_MODE=true` |
 | `-prometheus-namespace` | `PROMETHEUS_NAMESPACE` | Prometheus/Thanos namespace (default `openshift-monitoring`) |

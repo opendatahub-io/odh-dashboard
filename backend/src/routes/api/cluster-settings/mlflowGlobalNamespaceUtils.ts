@@ -59,6 +59,7 @@ const applyGlobalMLflowLabel = async (
       undefined,
       undefined,
       undefined,
+      undefined,
       MERGE_PATCH_OPTIONS,
     );
   } catch (e) {
@@ -96,6 +97,7 @@ const removeGlobalMLflowLabel = async (
     await fastify.kube.coreV1Api.patchNamespace(
       name,
       { metadata: { labels: { [GLOBAL_MLFLOW_LABEL_KEY]: null } } },
+      undefined,
       undefined,
       undefined,
       undefined,

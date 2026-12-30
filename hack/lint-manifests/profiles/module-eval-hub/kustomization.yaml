@@ -1,0 +1,6 @@
+# Complete deployment context for the standalone eval-hub module render.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/modules/eval-hub

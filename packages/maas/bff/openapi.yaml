@@ -113,6 +113,8 @@ paths:
         Returns structured identity metadata about the authenticated caller from
         MaaS /v1/me. The BFF reduces organization and subscription authorization
         data to the isAdmin boolean.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: Caller identity and MaaS admin status
@@ -131,12 +133,18 @@ paths:
                   email: alex@grid-tenant-1.com
                   name: Alex Doe
                   isAdmin: true
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '403':
           description: Forbidden
           content:
@@ -150,11 +158,90 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API is unavailable or not configured
+          $ref: '#/components/responses/TenantLookupUnavailable'
+
+  /api/v1/tenants:
+    get:
+      tags:
+        - tenants
+      summary: List tenants visible to the caller
+      operationId: listTenants
+      description: >
+        Proxies MaaS tenant discovery GET /v1/tenants using the authenticated
+        caller's bearer token. The BFF does not cache or re-filter the
+        server-filtered tenant list.
+      responses:
+        '200':
+          description: Tenants visible to the caller
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantsListResponse'
+              example:
+                data:
+                  tenants:
+                    - name: models-as-a-service
+                      gateway:
+                        name: maas-default-gateway
+                        namespace: openshift-ingress
+                        protocol: https
+                        externalUrl: https://maas.apps.example.com
+                        port: 443
+        '401':
+          description: The caller is not authenticated or tenant discovery rejected the caller token
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_unauthorized
+                  message: Tenant discovery rejected the caller token
+        '403':
+          description: Tenant discovery denied the caller access to the tenant list
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_forbidden
+                  message: Caller is not allowed to list tenants
+        '502':
+          description: Tenant discovery returned a malformed response
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_malformed
+                  message: Tenant discovery returned an invalid tenant response
+        '503':
+          description: Tenant discovery is unavailable or returned an upstream failure
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: tenant_discovery_unavailable
+                  message: Tenant discovery is unavailable
 
   /api/v1/usage-dashboards:
     get:
@@ -166,6 +253,8 @@ paths:
         to MaaS administrators. Definitions are read with the MaaS BFF service
         account from the configured Perses namespace; callers cannot select a
         dashboard or namespace. Metrics requests retain the caller's identity.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: Authorized Perses dashboard resources
@@ -195,18 +284,24 @@ paths:
                       panels: {}
                       layouts: []
                       variables: []
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Caller is not authenticated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '403':
           description: Caller is not a valid MaaS user
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Failed to load authorized dashboards
           content:
@@ -214,11 +309,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API or Perses configuration unavailable
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/namespaces:
     get:
@@ -254,6 +345,7 @@ paths:
       summary: List MaaS Models
       operationId: listModels
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - name: X-MaaS-Return-All-Models
           in: header
           required: false
@@ -264,6 +356,7 @@ paths:
             API so enriched model results are returned for Gen-AI consumers.
       description: |
         Lists available large language models in OpenAI-compatible format.
+        The optional X-MaaS-Tenant header is consumed by the BFF to select a tenant-specific MaaS gateway and is not forwarded upstream.
         Only the optional X-MaaS-Return-All-Models header is forwarded to the upstream MaaS API, preserving enriched model results for Gen-AI consumers. Other incoming headers are not forwarded. The BFF sets Content-Type and derives Authorization from the authenticated request identity, as it does for API-key requests.
       responses:
         '200':
@@ -306,6 +399,14 @@ paths:
                       url: https://api.example.com/v1/models/llama-3-8b-instruct
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -323,7 +424,12 @@ paths:
       operationId: getMaaSGatewayURL
       description: >
         Returns the externally reachable MaaS API base URL discovered from the
-        maas-default-gateway tenant. The URL includes the /maas-api path.
+        maas-default-gateway tenant. The URL includes the /maas-api path. When
+        the optional x-maas-tenant header is present, the BFF resolves that
+        tenant from its shared service-account-backed cache; when the header is
+        absent, it returns the current default MaaS gateway URL.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: MaaS gateway URL
@@ -339,12 +445,14 @@ paths:
               example:
                 data:
                   url: https://maas.apps.example.com/maas-api
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '503':
-          description: MaaS gateway discovery is not complete
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/all-maas-models:
     get:
@@ -396,6 +504,8 @@ paths:
       summary: List user subscriptions (passthrough)
       operationId: listSubscriptions
       description: Returns all MaaSSubscription resources the user has access to, in a sanitised format safe for basic users. Proxied from the maas-api /v1/subscriptions endpoint.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       responses:
         '200':
           description: List of subscriptions
@@ -450,6 +560,14 @@ paths:
                             window: 24h
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -465,6 +583,7 @@ paths:
       operationId: getSubscription
       description: Returns the MaaSSubscription the authenticated user has access to for the given subscription_id_header. Returns 404 if the subscription does not exist or the user has no access to it.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - name: id
           in: path
           required: true
@@ -502,11 +621,13 @@ paths:
         '401':
           description: Unauthorized
         '404':
-          description: Subscription not found
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -521,6 +642,8 @@ paths:
       summary: Create a new hash-based API key
       operationId: createApiKey
       description: Creates a new OpenAI-compatible API key (sk-oai-* format). Supports both permanent keys (no expiration) and expiring keys (with expiresIn parameter). The plaintext key is shown ONLY ONCE at creation time and cannot be retrieved again.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -601,13 +724,17 @@ paths:
                         format: date-time
                         description: Expiration timestamp (RFC3339), omitted for permanent keys
         '400':
-          description: Bad Request response.
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
         '503':
-          description: Service Unavailable while the upstream MaaS API is unavailable
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/api-keys-config:
     get:
@@ -615,6 +742,8 @@ paths:
         - api-keys
       summary: Get API key configuration limits
       operationId: getApiKeyConfig
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       description: >
         Returns the API key limits that apply when creating keys.
         Useful for clients that need to display valid ranges for expiration
@@ -639,6 +768,14 @@ paths:
                   ephemeral_max_expiration: '1h'
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -649,6 +786,8 @@ paths:
       summary: Search and filter API keys
       operationId: searchApiKeys
       description: Search API keys with flexible filtering, sorting, and pagination. Supports filtering by username (admin-only), subscription name, status, sorting by multiple fields, and pagination.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: false
         content:
@@ -741,13 +880,15 @@ paths:
                     status: active
                 has_more: true
         '400':
-          description: Bad Request. Invalid search parameters.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -758,6 +899,8 @@ paths:
       summary: Search caller-scoped API keys
       operationId: searchTenantApiKeys
       description: Search API keys for the authenticated caller using MaaS API data only. This endpoint does not perform Kubernetes-backed admin or subscription enrichment.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -807,17 +950,17 @@ paths:
               schema:
                 $ref: '#/components/schemas/ApiKeyListEnvelope'
         '400':
-          description: Bad Request. Missing data envelope or invalid search parameters.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '500':
           description: Internal Server Error
           content:
@@ -831,11 +974,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/HTTPErrorResponse'
         '503':
-          description: MaaS API is unavailable, not configured, or returned a server error
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/HTTPErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
 
   /api/v1/api-keys/bulk-revoke:
     post:
@@ -844,6 +983,8 @@ paths:
       summary: Bulk revoke API keys for a user
       operationId: bulkRevokeApiKeys
       description: Revokes all active API keys for a specific user. Regular users can only bulk revoke their own keys. Admins can bulk revoke any user's keys.
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       requestBody:
         required: true
         content:
@@ -883,11 +1024,7 @@ paths:
                 revokedCount: 5
                 message: 'Successfully revoked 5 active API key(s) for user alice'
         '400':
-          description: Bad Request. Invalid request.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '401':
           description: Unauthorized response.
         '403':
@@ -898,6 +1035,12 @@ paths:
                 $ref: '#/components/schemas/ErrorResponse'
               example:
                 error: 'Access denied: you can only bulk revoke your own API keys'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -909,6 +1052,7 @@ paths:
       operationId: getApiKey
       description: Returns metadata for a single API key by its ID.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - in: path
           name: id
           schema:
@@ -924,8 +1068,14 @@ paths:
                 $ref: '#/components/schemas/ApiKey'
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '404':
-          description: Not Found. API key not found.
+          $ref: '#/components/responses/APIKeyTenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
     delete:
@@ -935,6 +1085,7 @@ paths:
       operationId: revokeApiKey
       description: Revokes a specific API key by changing its status to 'revoked'. The key will no longer be valid for authentication but remains visible in API key lists for audit purposes.
       parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
         - in: path
           name: id
           schema:
@@ -955,10 +1106,16 @@ paths:
                 status: revoked
         '401':
           description: Unauthorized response.
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
         '403':
           description: Forbidden. User trying to revoke another user's key.
         '404':
-          description: Not Found. API key not found.
+          $ref: '#/components/responses/APIKeyTenantNotFoundOrForbidden'
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
+        '503':
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
 
@@ -1019,6 +1176,8 @@ paths:
         - subscriptions
       summary: List subscriptions (admin view)
       operationId: listAdminSubscriptions
+      parameters:
+        - $ref: '#/components/parameters/MaaSTenant'
       description: >
         Read-only listing of subscriptions for the MaaS Portal model access page.
         The response format is identical to `/api/v1/all-subscriptions`, and it is
@@ -1063,14 +1222,16 @@ paths:
                             window: 24h
         '401':
           description: Unauthorized
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '404':
+          $ref: '#/components/responses/TenantNotFoundOrForbidden'
         '403':
           description: Forbidden. Insufficient permissions to list subscriptions.
+        '409':
+          $ref: '#/components/responses/TenantNoRouteHost'
         '503':
-          description: maas-api is not available
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorResponse'
+          $ref: '#/components/responses/TenantLookupUnavailable'
         '500':
           description: Internal Server Error
           content:
@@ -2288,12 +2449,370 @@ paths:
         '201':
           description: Secret created
 
+  # ── Service Templates ─────────────────────────────────────────────────
+
+  /api/v1/service-templates:
+    get:
+      tags:
+        - service-templates
+      summary: List service templates
+      operationId: listServiceTemplates
+      description: >
+        Lists the service templates of the selected tenant for the MaaS admin.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      responses:
+        '200':
+          description: Service templates of the tenant
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceTemplate'
+                required:
+                  - data
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    post:
+      tags:
+        - service-templates
+      summary: Create a service template
+      operationId: createServiceTemplate
+      description: >
+        Creates a service template in the selected tenant. The server sets the id. The model must
+        exist as a MaaSModelRef, in any phase.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      parameters:
+        - $ref: '#/components/parameters/ServiceTemplateTenant'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/CreateServiceTemplateRequest'
+              required:
+                - data
+      responses:
+        '201':
+          description: The created service template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
+  /api/v1/service-templates/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ServiceTemplateID'
+      - $ref: '#/components/parameters/ServiceTemplateTenant'
+    get:
+      tags:
+        - service-templates
+      summary: Get a service template
+      operationId: getServiceTemplate
+      description: >
+        Returns one service template of the selected tenant, with the same fields as in the list.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      responses:
+        '200':
+          description: The service template
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    put:
+      tags:
+        - service-templates
+      summary: Update a service template
+      operationId: updateServiceTemplate
+      description: >
+        Replaces the editable fields of a service template. An optional field that is left out is
+        cleared. The model cannot change.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                data:
+                  $ref: '#/components/schemas/UpdateServiceTemplateRequest'
+              required:
+                - data
+      responses:
+        '200':
+          description: The updated service template with its new resourceVersion
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTemplateEnvelope'
+        '400':
+          $ref: '#/components/responses/ServiceTemplateInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '409':
+          description: The service template changed since the client loaded it (stale resourceVersion)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPErrorResponse'
+              example:
+                error:
+                  code: service_template_conflict
+                  message: This service template was modified by someone else. Refresh the page and try again.
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+    delete:
+      tags:
+        - service-templates
+      summary: Delete a service template
+      operationId: deleteServiceTemplate
+      description: >
+        Deletes a service template of the selected tenant.
+
+        Mock data only: the route exists only when the BFF runs with the mock HTTP client.
+      responses:
+        '200':
+          description: The service template was deleted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    nullable: true
+              example:
+                data: null
+        '400':
+          $ref: '#/components/responses/TenantHeaderInvalid'
+        '403':
+          $ref: '#/components/responses/ServiceTemplateForbidden'
+        '404':
+          $ref: '#/components/responses/ServiceTemplateNotFound'
+        '500':
+          $ref: '#/components/responses/ServiceTemplateServerError'
+
 components:
+  parameters:
+    ServiceTemplateTenant:
+      name: x-maas-tenant
+      in: header
+      required: false
+      description: >
+        The selected tenant. Without the header, the default tenant models-as-a-service is used.
+        An unknown or malformed value is an error and never selects the default tenant.
+      schema:
+        type: string
+      example: research-tenant
+    ServiceTemplateID:
+      name: id
+      in: path
+      required: true
+      description: ID of the service template
+      schema:
+        type: string
+      example: premium-granite-3-8b
+    MaaSTenant:
+      name: X-MaaS-Tenant
+      in: header
+      required: false
+      description: >-
+        Tenant identifier used to select a tenant-specific MaaS gateway. The
+        BFF consumes this header and does not forward it to the upstream MaaS
+        API. Send exactly one valid DNS-1123 subdomain. Invalid headers return
+        400 tenant_header_invalid; unknown tenants return 404 tenant_not_found;
+        tenants without a route host return 409 tenant_no_route_host; and an
+        upstream gateway 403 is mapped to 404 tenant_forbidden_mapped.
+        If tenant discovery cannot confirm the requested tenant, the operation
+        returns 503 tenant_lookup_unavailable.
+      schema:
+        type: string
+        pattern: '^\s*(?=.{1,253}\s*$)[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[-A-Za-z0-9]*[A-Za-z0-9])?)*\s*$'
+  responses:
+    TenantHeaderInvalid:
+      description: >
+        The tenant header is malformed or was sent more than once, or the request has no caller
+        identity (code "400").
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_header_invalid
+              message: The x-maas-tenant header must contain one valid tenant identifier
+    TenantNotFoundOrForbidden:
+      description: Requested resource or tenant not found; a selected tenant may also return an upstream 403 mapped to 404
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            tenantNotFound:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+            tenantForbiddenMapped:
+              value:
+                error:
+                  code: tenant_forbidden_mapped
+                  message: Access to the requested tenant resource is forbidden
+    TenantNoRouteHost:
+      description: Conflict; includes a tenant with no externally reachable gateway URL
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_no_route_host
+              message: The requested tenant has no gateway route host
+    TenantLookupUnavailable:
+      description: >
+        Tenant discovery cannot confirm a selected tenant, or the MaaS API is
+        unavailable. Requests without X-MaaS-Tenant use the generic MaaS API
+        unavailable error; requests with an unconfirmed X-MaaS-Tenant use the
+        tenant_lookup_unavailable code.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: tenant_lookup_unavailable
+              message: Tenant discovery cannot confirm the requested tenant
+    APIKeyTenantNotFoundOrForbidden:
+      description: >
+        The requested API key or tenant was not found, or access to a selected
+        tenant resource was forbidden.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            api_key_not_found:
+              value:
+                error:
+                  code: api_key_not_found
+                  message: API key not found
+            tenant_not_found:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
+            tenant_forbidden_mapped:
+              value:
+                error:
+                  code: tenant_forbidden_mapped
+                  message: Access to the requested tenant resource is forbidden
+    ServiceTemplateInvalid:
+      description: >
+        The request body or the tenant header is invalid, or the request has no caller identity
+        (code "400"). For a request field, `field` names it.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            invalid_field:
+              value:
+                error:
+                  code: service_template_invalid
+                  message: displayName is required
+                  field: displayName
+            invalid_tenant:
+              value:
+                error:
+                  code: tenant_header_invalid
+                  message: The x-maas-tenant header must contain one valid tenant identifier
+    ServiceTemplateServerError:
+      description: Internal Server Error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: '500'
+              message: failed to list MaaSModelRefs
+    ServiceTemplateForbidden:
+      description: The caller may not use the service templates of this tenant
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          example:
+            error:
+              code: service_template_forbidden
+              message: You do not have access to the service templates of this tenant
+    ServiceTemplateNotFound:
+      description: The tenant, or the service template in this tenant, does not exist
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/HTTPErrorResponse'
+          examples:
+            template:
+              value:
+                error:
+                  code: service_template_not_found
+                  message: The requested service template was not found
+            tenant:
+              value:
+                error:
+                  code: tenant_not_found
+                  message: The requested tenant was not found
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+  headers:
+    CacheControlNoStore:
+      description: Prevents shared caches from storing caller-specific tenant responses.
+      required: true
+      schema:
+        type: string
+        enum: [no-store]
+      example: no-store
   schemas:
     UsageDashboard:
       type: object
@@ -2366,6 +2885,9 @@ components:
               type: string
               description: Human-readable error message
               example: This subscription was modified by someone else. Refresh the page and try again.
+            field:
+              type: string
+              description: JSON name of the invalid request field. Only set when the error is about one field.
           required:
             - code
             - message
@@ -2436,6 +2958,101 @@ components:
           type: string
           description: The caller's organization name (the token's org_name claim); only for an organization-scoped identity.
           example: Grid Tenant 1
+
+    TenantsListResponse:
+      type: object
+      required:
+        - data
+      properties:
+        data:
+          $ref: '#/components/schemas/TenantsResponse'
+      example:
+        data:
+          tenants:
+            - name: models-as-a-service
+              gateway:
+                name: maas-default-gateway
+                namespace: openshift-ingress
+                protocol: https
+                externalUrl: https://maas.apps.example.com
+                port: 443
+
+    TenantsResponse:
+      type: object
+      required:
+        - tenants
+      properties:
+        tenants:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantInfo'
+      example:
+        tenants:
+          - name: models-as-a-service
+            gateway:
+              name: maas-default-gateway
+              namespace: openshift-ingress
+              protocol: https
+              externalUrl: https://maas.apps.example.com
+              port: 443
+
+    TenantInfo:
+      type: object
+      required:
+        - name
+        - gateway
+      properties:
+        name:
+          type: string
+          description: Tenant identifier
+          example: models-as-a-service
+        gateway:
+          $ref: '#/components/schemas/GatewayMetadata'
+      example:
+        name: models-as-a-service
+        gateway:
+          name: maas-default-gateway
+          namespace: openshift-ingress
+          protocol: https
+          externalUrl: https://maas.apps.example.com
+          port: 443
+
+    GatewayMetadata:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+          description: Gateway name
+          example: maas-default-gateway
+        namespace:
+          type: string
+          description: Gateway namespace
+          example: openshift-ingress
+        protocol:
+          type: string
+          description: Gateway protocol
+          example: https
+        externalUrl:
+          description: Externally reachable gateway route host; may be omitted or an empty string
+          oneOf:
+            - type: string
+              format: uri
+            - type: string
+              enum:
+                - ''
+          example: https://maas.apps.example.com
+        port:
+          type: integer
+          description: Gateway port
+          example: 443
+      example:
+        name: maas-default-gateway
+        namespace: openshift-ingress
+        protocol: https
+        externalUrl: https://maas.apps.example.com
+        port: 443
 
     Namespace:
       type: object
@@ -3942,3 +4559,186 @@ components:
           type: string
       required:
         - name
+
+    ServiceTemplateModel:
+      type: object
+      description: >
+        The model a service template gives access to, with its token limits. Either `unlimited` is
+        true and `tokenRateLimits` is left out or empty, or there is at least one limit.
+      properties:
+        name:
+          type: string
+          example: granite-3-8b-instruct
+        namespace:
+          type: string
+          example: maas-models
+        displayName:
+          type: string
+          readOnly: true
+          example: Granite 3 8B Instruct
+        kind:
+          type: string
+          readOnly: true
+          enum: [LLMInferenceService, ExternalModel]
+          example: LLMInferenceService
+        unlimited:
+          type: boolean
+          default: false
+        tokenRateLimits:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServiceTemplateTokenRateLimit'
+      required:
+        - name
+        - namespace
+      anyOf:
+        - required:
+            - tokenRateLimits
+          properties:
+            unlimited:
+              type: boolean
+              enum: [false]
+            tokenRateLimits:
+              minItems: 1
+        - required:
+            - unlimited
+          properties:
+            unlimited:
+              type: boolean
+              enum: [true]
+            tokenRateLimits:
+              maxItems: 0
+
+    ServiceTemplateTokenRateLimit:
+      type: object
+      properties:
+        limit:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000
+          example: 1000000
+        window:
+          type: string
+          description: 1 to 9999 seconds, minutes or hours. Hours are at most 8784.
+          pattern: '^([1-9][0-9]{0,3}[sm]|([1-9][0-9]{0,2}|[1-7][0-9]{3}|8[0-6][0-9]{2}|87[0-7][0-9]|878[0-4])h)$'
+          example: 1h
+      required:
+        - limit
+        - window
+
+    CreateServiceTemplateRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: >
+            Optional inference priority (signed int32, as for subscriptions). Only allowed for a
+            model of kind LLMInferenceService.
+          example: 10
+      required:
+        - displayName
+        - models
+
+    UpdateServiceTemplateRequest:
+      type: object
+      properties:
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          description: The current model with its new limits. Another name or namespace is an error.
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: >
+            Optional inference priority (signed int32, as for subscriptions). Only allowed for a
+            model of kind LLMInferenceService.
+          example: 10
+        resourceVersion:
+          type: string
+          description: >
+            resourceVersion from when the client loaded the service template. Clients must send it
+            back unchanged and not read a meaning into it.
+          example: '1'
+      required:
+        - displayName
+        - models
+        - resourceVersion
+
+    ServiceTemplate:
+      type: object
+      properties:
+        id:
+          type: string
+          example: premium-granite-3-8b
+        displayName:
+          type: string
+          example: Granite Premium
+        description:
+          type: string
+          example: High token limit and high priority for production workloads.
+        models:
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            $ref: '#/components/schemas/ServiceTemplateModel'
+        inferencePriority:
+          type: integer
+          format: int32
+          description: Signed int32, as for subscriptions
+          example: 10
+        resourceVersion:
+          type: string
+          description: Changes with every update. Clients must treat it as an opaque string.
+          example: '1'
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        updatedAt:
+          type: string
+          format: date-time
+          example: '2026-12-01T10:00:00Z'
+        enabledOrganizationCount:
+          type: integer
+          description: Number of organizations that enabled this service template
+          example: 3
+      required:
+        - id
+        - displayName
+        - models
+        - resourceVersion
+        - createdAt
+        - updatedAt
+        - enabledOrganizationCount
+
+    ServiceTemplateEnvelope:
+      type: object
+      properties:
+        data:
+          $ref: '#/components/schemas/ServiceTemplate'
+      required:
+        - data

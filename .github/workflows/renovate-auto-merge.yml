@@ -29,13 +29,14 @@ name: Renovate Auto-merge
 # If a push makes the PR ineligible, labels THIS workflow added are removed;
 # labels a human added are never touched.
 #
-# pull_request_target is safe here: PR content is only read as git objects,
-# never checked out into the workspace or executed.
+# Triggered by pull_request, not pull_request_target: GitHub blocks
+# pull_request_target by default in public repositories, and every PR this
+# workflow acts on is same-repository (see the job condition), where
+# pull_request supplies the write token it needs. PR content is still only
+# read as git objects from the base checkout, never executed.
 
 on:
-  # Needed for a write token on bot PRs. Safe: PR content is never checked
-  # out or executed (see header), same as dependabot-auto-merge.yml.
-  pull_request_target:  # zizmor: ignore[dangerous-triggers]
+  pull_request:
     types: [opened, reopened, synchronize, labeled, unlabeled]
 
 # Least privilege: the write token is scoped to the job below, not the

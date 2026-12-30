@@ -24,14 +24,17 @@
 #               so CodeRabbit reviews the whole PR again.
 #   scope-base  pre-review.sh, before the adapters run: prints that head when
 #               this head only adds commits to it, so CodeRabbit reviews just
-#               those commits. Prints nothing otherwise (first review, a
-#               prior review where CodeRabbit did not complete, rebase, force
-#               push).
+#               those commits. Prints nothing otherwise (first review, no
+#               head CodeRabbit ever finished, rebase, force push).
 #   scope       pre-review.sh, after the adapters ran: records on
 #               .run/coderabbit.json how the review was scoped. It never adds
 #               or removes a finding.
-#   marker      post-review.sh: the checkpoint marker, written only when
-#               CodeRabbit completed in this review.
+#   marker      post-review.sh: the checkpoint marker. When CodeRabbit
+#               completed in this review, the head it reviewed. When it did
+#               not (fetch-coderabbit-context.sh retries a quick failure
+#               first), the checkpoint this review started from, carried to
+#               this head, so the next run reviews every commit since the last
+#               head CodeRabbit finished instead of the whole PR.
 #
 # Nothing CodeRabbit reports is filtered out. Fails open to the full review.
 #
@@ -61,9 +64,10 @@ memory_filter='
     (test("(^/|/$|//|(^|/)\\.\\.?(/|$)|[\\\\\\r\\n<>])") | not);
   def safe_text: type == "string" and length > 0 and length <= 4000;
   if type == "object"
-     and ((keys - ["version", "head_sha", "base_ref", "base_sha", "findings"]) | length == 0)
+     and ((keys - ["version", "head_sha", "carried_to", "base_ref", "base_sha", "findings"]) | length == 0)
      and .version == 1
      and (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
+     and (.carried_to == null or (.carried_to | type == "string" and test("^[0-9a-f]{40}$")))
      and (.base_ref == null or (.base_ref | type == "string" and test("^[A-Za-z0-9._/-]{1,255}$")))
      and (.base_sha == null or (.base_sha | type == "string" and test("^[0-9a-f]{40}$")))
      and (.findings | type == "array" and length == 0)
@@ -107,10 +111,10 @@ capture() {
   mkdir -p "${_RUN_DIR}"
   if printf '%s' "${encoded}" | base64 --decode 2>/dev/null \
       | jq -ce --arg sha "${PRIOR_REVIEW_SHA:-}" "${memory_filter}"'
-          | if $sha == "" or .head_sha == $sha then . else error("head mismatch") end' \
+          | if $sha == "" or .head_sha == $sha or .carried_to == $sha then . else error("head mismatch") end' \
       > "${out}.tmp" 2>/dev/null; then
     mv "${out}.tmp" "${out}"
-    echo "CodeRabbit memory: $(jq '.findings | length' "${out}") finding(s) from the review of $(jq -r '.head_sha' "${out}")"
+    echo "CodeRabbit memory: CodeRabbit last reviewed through $(jq -r '.head_sha' "${out}")"
   else
     rm -f "${out}.tmp"
     echo "::warning::CodeRabbit memory in the prior review is invalid; full CodeRabbit review"
@@ -221,14 +225,34 @@ scope() {
 }
 
 # marker <result.json> [unfiltered-result.json]: the marker line for the CodeRabbit findings this
-# review posts, or nothing when CodeRabbit did not complete (the next run
-# then reviews in full). Findings the relay merged into a reviewer's finding
-# belong to the reviewer ledger, not here.
+# review posts. When CodeRabbit did not complete, the checkpoint this review
+# started from (check-base kept it, so it is for this base and merge base),
+# carried to this head: CodeRabbit's findings up to that head are still in
+# the ledger, and the next run reviews every commit after it. Nothing when
+# there is no such checkpoint (the next run then reviews in full). Findings
+# the relay merged into a reviewer's finding belong to the reviewer ledger,
+# not here.
 marker() {
   local result="$1" unfiltered="${2:-$1}" payload encoded base="" mb=""
   [[ -f "${unfiltered}" ]] || unfiltered="${result}"
   base="$(head -n1 "${_RUN_DIR}/coderabbit-base-ref" 2>/dev/null || true)"
   mb="$(head -n1 "${_RUN_DIR}/coderabbit-merge-base" 2>/dev/null || true)"
+  if [[ -s "${_RUN_DIR}/coderabbit-prior.json" ]] \
+     && jq -e --slurpfile unfiltered "${unfiltered}" '
+          (.head_sha | type == "string" and test("^[0-9a-f]{40}$"))
+          and any(.producers.adapters[]?; .id == "coderabbit" and .status != "ok")
+          and all(.findings[]?, $unfiltered[0].findings[]?; .category != "coderabbit")' \
+          "${result}" >/dev/null 2>&1; then
+    payload="$(jq -c --slurpfile result "${result}" '
+      {version: 1, head_sha, findings: []}
+      + (if .base_ref then {base_ref} else {} end)
+      + (if .base_sha then {base_sha} else {} end)
+      + {carried_to: $result[0].head_sha}' "${_RUN_DIR}/coderabbit-prior.json" 2>/dev/null)" || return 0
+    payload="$(jq -c "${memory_filter}" <<<"${payload}" 2>/dev/null)" || return 0
+    encoded="$(printf '%s' "${payload}" | base64 | tr -d '\n')"
+    printf '%s%s -->\n' "${_MARKER_PREFIX}" "${encoded}"
+    return 0
+  fi
   payload="$(jq -c --slurpfile unfiltered "${unfiltered}" --arg base "${base}" --arg mb "${mb}" '
     # Only when every CodeRabbit finding this review posts is in the ledger:
     # one still in the adapter category (the relay dropped it or failed) is
@@ -280,8 +304,8 @@ run_self_test() {
   [[ -z "$(marker "${t}/result-unrelayed.json")" ]] && ok "no marker when a CodeRabbit finding is outside the ledger" \
     || no "no marker when a CodeRabbit finding is outside the ledger"
   jq '.producers.adapters[0].status = "error"' "${t}/result.json" > "${t}/result-err.json"
-  [[ -z "$(marker "${t}/result-err.json")" ]] && ok "no marker when CodeRabbit did not complete" \
-    || no "no marker when CodeRabbit did not complete"
+  [[ -z "$(marker "${t}/result-err.json")" ]] && ok "no marker when CodeRabbit did not complete on a first review" \
+    || no "no marker when CodeRabbit did not complete on a first review"
   jq '.producers.adapters[0].reason = "incomplete-review"' "${t}/result.json" > "${t}/result-partial.json"
   [[ -z "$(marker "${t}/result-partial.json")" ]] && ok "no marker after a partial CodeRabbit review" \
     || no "no marker after a partial CodeRabbit review"
@@ -407,6 +431,54 @@ run_self_test() {
   jq -e '.status == "error" and (.findings | length == 0)' "${_RUN_DIR}/coderabbit.json" >/dev/null \
     && ok "a failed CodeRabbit run stays failed" || no "a failed CodeRabbit run stays failed"
   unset -f gh
+
+  # A review where CodeRabbit failed carries the checkpoint it started from
+  # to its own head, so the next run reviews every commit since the last head
+  # CodeRabbit finished, not the whole PR.
+  local old cur mbx
+  old="$(printf 'd%.0s' {1..40})"; cur="$(printf 'c%.0s' {1..40})"; mbx="$(printf 'e%.0s' {1..40})"
+  jq -n --arg sha "${old}" --arg mb "${mbx}" '{version: 1, head_sha: $sha, base_ref: "main", base_sha: $mb, findings: []}' \
+    > "${_RUN_DIR}/coderabbit-prior.json"
+  jq --arg cur "${cur}" '.head_sha = $cur | .producers.adapters[0].status = "error"' "${t}/result.json" > "${t}/result-failed.json"
+  out="$(marker "${t}/result-failed.json")"
+  if printf '%s' "${out}" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode \
+       | jq -e --arg old "${old}" --arg cur "${cur}" --arg mb "${mbx}" \
+           '.head_sha == $old and .carried_to == $cur and .base_ref == "main" and .base_sha == $mb and .findings == []' >/dev/null; then
+    ok "a failed CodeRabbit run carries the checkpoint it started from"
+  else
+    no "a failed CodeRabbit run carries the checkpoint it started from"
+  fi
+  # The next run reads it back: the prior review evaluated ${cur}, and
+  # CodeRabbit last reviewed through ${old}.
+  printf '%s\n%s\n' "${v2}" "${out}" > "${t}/carried.md"
+  rm -f "${_RUN_DIR}/coderabbit-prior.json"
+  PRIOR_REVIEW_FILE="${t}/carried.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${cur}" capture >/dev/null
+  [[ "$(prior_sha)" == "${old}" ]] && ok "capture reads a carried checkpoint" || no "capture reads a carried checkpoint"
+  PRIOR_REVIEW_FILE="${t}/carried.md" PRIOR_REVIEW_PROVENANCE=bot-verified PRIOR_REVIEW_SHA="${head}" capture >/dev/null
+  [[ -z "$(prior_sha)" ]] && ok "capture ignores a carried checkpoint for another head" \
+    || no "capture ignores a carried checkpoint for another head"
+  # Carried again through a second failure, still from the same head.
+  jq -n --arg sha "${old}" --arg cur "${cur}" --arg mb "${mbx}" \
+    '{version: 1, head_sha: $sha, carried_to: $cur, base_ref: "main", base_sha: $mb, findings: []}' > "${_RUN_DIR}/coderabbit-prior.json"
+  jq --arg h "${head}" '.head_sha = $h' "${t}/result-failed.json" > "${t}/result-failed2.json"
+  [[ "$(marker "${t}/result-failed2.json" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode \
+        | jq -r '"\(.head_sha) \(.carried_to)"')" == "${old} ${head}" ]] \
+    && ok "a second failure carries the same checkpoint on" || no "a second failure carries the same checkpoint on"
+  # Not carried when a CodeRabbit finding is outside the ledger, and a run
+  # that completed writes its own head as before.
+  jq '.findings += [{severity: "low", dimension: "coderabbit", category: "coderabbit", file: "e.ts", description: "Left out."}]' \
+    "${t}/result-failed.json" > "${t}/result-failed-unrelayed.json"
+  [[ -z "$(marker "${t}/result-failed-unrelayed.json")" ]] \
+    && ok "no carried checkpoint when a CodeRabbit finding is outside the ledger" \
+    || no "no carried checkpoint when a CodeRabbit finding is outside the ledger"
+  jq --arg cur "${cur}" '.head_sha = $cur' "${t}/result.json" > "${t}/result-ok.json"
+  [[ "$(marker "${t}/result-ok.json" | sed -E 's/^<!-- coderabbit-memory-v1:(.*) -->$/\1/' | base64 --decode \
+        | jq -r '"\(.head_sha) \(.carried_to)"')" == "${cur} null" ]] \
+    && ok "a completed run records its own head" || no "a completed run records its own head"
+  rm -f "${_RUN_DIR}/coderabbit-prior.json"
+  [[ -z "$(marker "${t}/result-failed.json")" ]] \
+    && ok "no marker when CodeRabbit failed and nothing was captured" \
+    || no "no marker when CodeRabbit failed and nothing was captured"
 
   [[ "${fail}" -eq 0 ]] || return 1
   echo "PASS CodeRabbit re-review checkpoint"

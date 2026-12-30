@@ -2,6 +2,7 @@ import { isEqual } from 'lodash-es';
 import { parse, stringify } from 'yaml';
 import { z } from 'zod';
 import { removeManagedFields } from './removeManagedFields';
+import { type Deployment } from '../../../../extension-points';
 import {
   DeploymentAssemblyResources,
   UncheckedAssemblyResources,
@@ -67,6 +68,15 @@ export type ResourcesParseResult = {
   error?: Error;
 };
 
+type ImmutableYamlIdentity = {
+  apiVersion: string;
+  kind: string;
+  metadata: {
+    name: string;
+    namespace: string;
+  };
+};
+
 type ConvertYamlToResourcesOptions = {
   defaultNamespace?: string;
 };
@@ -120,6 +130,49 @@ export const convertYamlToResources = (
       error: error instanceof Error ? error : new Error('Failed to parse YAML'),
     };
   }
+};
+
+export const getImmutableIdentityError = (
+  original: ImmutableYamlIdentity | undefined,
+  editedModel: Deployment['model'],
+  expectedNamespace?: string,
+): Error | undefined => {
+  const apiVersion = Reflect.get(editedModel, 'apiVersion');
+  const kind = Reflect.get(editedModel, 'kind');
+  const metadataName = Reflect.get(editedModel.metadata, 'name');
+  const metadataNamespace = Reflect.get(editedModel.metadata, 'namespace');
+
+  if (
+    typeof apiVersion !== 'string' ||
+    typeof kind !== 'string' ||
+    typeof metadataName !== 'string' ||
+    typeof metadataNamespace !== 'string'
+  ) {
+    return undefined;
+  }
+
+  if (!original && expectedNamespace && metadataNamespace !== expectedNamespace) {
+    return new Error('YAML cannot change metadata.namespace when creating a deployment.');
+  }
+
+  if (!original) {
+    return undefined;
+  }
+
+  const changedFields = [
+    original.apiVersion !== apiVersion ? 'apiVersion' : null,
+    original.kind !== kind ? 'kind' : null,
+    original.metadata.name !== metadataName ? 'metadata.name' : null,
+    original.metadata.namespace !== metadataNamespace ? 'metadata.namespace' : null,
+  ].filter((field): field is string => field !== null);
+
+  if (changedFields.length === 0) {
+    return undefined;
+  }
+
+  return new Error(
+    `YAML cannot change ${changedFields.join(', ')} when editing an existing deployment.`,
+  );
 };
 
 /**

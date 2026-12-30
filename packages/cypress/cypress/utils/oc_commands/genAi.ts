@@ -775,19 +775,25 @@ export const ensureMCPServerConfigMapEntry = (
 
 /**
  * Remove an MCP server entry from the gen-ai MCP servers ConfigMap.
- * Uses file-based JSON patch to avoid shell injection from key values.
+ * Resolves to whether the entry is gone, including when the ConfigMap no longer exists.
  */
-export const removeMCPServerConfigMapEntry = (configMapName: string, serverKey: string): void => {
+export const removeMCPServerConfigMapEntry = (
+  configMapName: string,
+  serverKey: string,
+): Cypress.Chainable<boolean> => {
   const namespace = Cypress.env('APPLICATIONS_NAMESPACE');
-  const escapedKey = serverKey.replace(/~/g, '~0').replace(/\//g, '~1');
-  const patchJson = JSON.stringify([{ op: 'remove', path: `/data/${escapedKey}` }]);
+  const patchJson = JSON.stringify({ data: { [serverKey]: null } });
   const patchFile = `/tmp/mcp-cm-remove-${Date.now()}.json`;
 
   cy.writeFile(patchFile, patchJson);
-  cy.exec(
-    `oc patch configmap ${configMapName} -n ${namespace} --type=json --patch-file ${patchFile}`,
-    { failOnNonZeroExit: false },
-  );
+  return cy
+    .exec(
+      `oc patch configmap ${configMapName} -n ${namespace} --type=merge --patch-file ${patchFile}`,
+      { failOnNonZeroExit: false },
+    )
+    .then(
+      ({ exitCode, stderr }) => exitCode === 0 || stderr.includes('Error from server (NotFound)'),
+    );
 };
 
 /**

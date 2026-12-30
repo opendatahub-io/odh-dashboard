@@ -179,6 +179,7 @@ export const applyNamespaceChange = async (
       dryRun,
       undefined,
       undefined,
+      undefined,
       MERGE_PATCH_OPTIONS,
     )
     .then(() => ({ applied: true }))

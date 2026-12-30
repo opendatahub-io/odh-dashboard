@@ -39,11 +39,15 @@ alignment. Never emit a finding.
    `git`.
    - PR body: the body in your context's PR metadata. If no body was
      supplied at all, the check is not applicable.
+   - Author: the `author` field in your context's PR metadata.
    - Changed paths: your context's changed-file list.
    - Diff: the diff path in your context, for impact detection in Solution
      and for recognizing UI changes in Evidence only.
-3. Score the three aspects as the skill directs, then write the result and
-   return, as described under Output.
+3. Apply the skill's **Automation-authored PRs** rule when the author login,
+   after stripping a leading `app/` and a trailing `[bot]`, is `dependabot`,
+   `renovate`, `red-hat-konflux`, or `odh-dashboard-agent`; otherwise score the
+   three normal aspects as the skill directs.
+4. Write the result and return, as described under Output.
 
 If the skill file cannot be read, write the check with status
 `could-not-verify` and say so in `summary`; do not improvise the criteria.

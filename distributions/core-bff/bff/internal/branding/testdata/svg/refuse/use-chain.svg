@@ -1,0 +1,1 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><defs><path id="p" d="M0 0h1v1z"/><g id="a"><use href="#p"/><use href="#p" x="1"/></g><g id="b"><use href="#a"/><use href="#a" y="1"/></g></defs><use href="#b"/></svg>

@@ -74,6 +74,7 @@ type DashboardFeatureFlags struct {
 	GenAiTracing                     bool `json:"genAiTracing"`
 	Guardrails                       bool `json:"guardrails"`
 	AiSafety                         bool `json:"aiSafety"`
+	MaasServiceTemplates             bool `json:"maasServiceTemplates"`
 	Automl                           bool `json:"automl"`
 	Autorag                          bool `json:"autorag"`
 	ModelAsService                   bool `json:"modelAsService"`
@@ -84,7 +85,6 @@ type DashboardFeatureFlags struct {
 	DisableKueue                     bool `json:"disableKueue"`
 	DisableLMEval                    bool `json:"disableLMEval"`
 	Mlflow                           bool `json:"mlflow"`
-	WorkbenchesV2                    bool `json:"workbenchesV2"`
 	McpCatalog                       bool `json:"mcpCatalog"`
 	McpRegistry                      bool `json:"mcpRegistry"`
 	SkillRegistry                    bool `json:"skillRegistry"`
@@ -188,6 +188,7 @@ var BlankDashboardCR = DashboardConfig{
 			GenAiTracing:                     false,
 			Guardrails:                       false,
 			AiSafety:                         false,
+			MaasServiceTemplates:             false,
 			Automl:                           true,
 			Autorag:                          true,
 			ModelAsService:                   true,
@@ -198,7 +199,6 @@ var BlankDashboardCR = DashboardConfig{
 			DisableKueue:                     true,
 			DisableLMEval:                    true,
 			Mlflow:                           true,
-			WorkbenchesV2:                    false,
 			McpCatalog:                       false,
 			McpRegistry:                      false,
 			SkillRegistry:                    false,

@@ -2759,6 +2759,14 @@ class ExternalModelTableRow extends TableRow {
     return this.find().findByTestId('model-user-access');
   }
 
+  findLabeledCells(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.find().children('td[data-label]');
+  }
+
+  findKebabAfterUserAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findUserAccess().next().findKebab();
+  }
+
   findPendingAccess(): Cypress.Chainable<JQuery<HTMLElement>> {
     return this.findUserAccess().findByTestId('maas-access-pending');
   }

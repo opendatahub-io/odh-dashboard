@@ -385,10 +385,10 @@ export type DashboardCommonConfig = {
   gpuaas?: boolean;
   hardwareProfileDRA?: boolean;
   modelCapabilities?: boolean;
-  workbenchesV2?: boolean;
   dataRegistry?: boolean;
   dataConnectHub?: boolean;
   aiSafety?: boolean;
+  maasServiceTemplates?: boolean;
 };
 
 export type DashboardConfigKind = K8sResourceCommon & {
@@ -437,6 +437,7 @@ export enum DataScienceStackComponent {
   TRAINING_OPERATOR = 'trainingoperator',
   TRUSTY_AI = 'trustyai',
   WORKBENCHES = 'workbenches',
+  WORKBENCHES_V2 = 'workbenchesV2',
   OGX_OPERATOR = 'ogx',
   TRAINER = 'trainer',
   MLFLOW = 'mlflowoperator',

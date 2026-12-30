@@ -175,6 +175,9 @@ type EnvConfig struct {
 	// PlatformType indicates the target platform.
 	PlatformType PlatformType
 
+	// ClusterID is the optional cluster identifier supplied by the installer.
+	ClusterID string
+
 	// AdmissionMode selects the dashboard admission contract used by the
 	// bootstrap endpoints. Empty means "resolve from the platform at startup"
 	// (see ResolveAdmissionMode).
@@ -190,14 +193,27 @@ type EnvConfig struct {
 	// Defaults to Namespace if not set. Used in namespace allowlist validation.
 	WorkbenchNamespace string
 
+	// NamespaceCandidates is the operator-configured list of namespaces the xKS
+	// namespace discovery evaluates for callers who cannot list namespaces
+	// cluster-wide. Listing a namespace here grants nothing: each candidate is
+	// returned only after the caller's own access reviews allow it.
+	NamespaceCandidates []string
+
 	// DashboardConfigName is the name of the OdhDashboardConfig CR to read.
 	DashboardConfigName string
 
 	// EnabledAppsCM is the name of the ConfigMap that tracks enabled applications.
 	EnabledAppsCM string
 
+	// SegmentKey is the optional browser write key used for analytics delivery.
+	SegmentKey string
+
 	// MFRemotesConfig is the filesystem path to the module federation remotes config file.
 	MFRemotesConfig string
+
+	// BrandingUI names the UI whose brand this core-bff serves: "dashboard", "portal", or empty for
+	// no branding.
+	BrandingUI string
 
 	// DevUser is the username injected when DevMode is true and no upstream identity is present.
 	DevUser string

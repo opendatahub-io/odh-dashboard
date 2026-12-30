@@ -42,18 +42,29 @@ export const createCleanProject = (
   verifyOpenShiftProjectExists(projectName).then((exists) => {
     if (exists) {
       cy.log(`Project ${projectName} already exists. Deleting it.`);
-      return deleteOpenShiftProject(projectName, { wait: true }).then(() => {
-        // Verify the project is actually gone before creating a new one
-        // Projects can be in "Terminating" state even after delete --wait returns
+      return deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true }).then(() => {
+        // Verify the project is actually gone before creating a new one.
+        // The non-blocking delete (wait: false) may leave the project in
+        // "Terminating" state, so we poll until the namespace is fully removed.
         cy.log(`Waiting for project ${projectName} to be fully deleted...`);
-        const checkDeleted = (): Cypress.Chainable<boolean> => {
+        const maxAttempts = 180;
+        const checkDeleted = (attempt = 1): Cypress.Chainable<boolean> => {
           return verifyOpenShiftProjectExists(projectName).then(
             (stillExists): Cypress.Chainable<boolean> => {
               if (stillExists) {
-                cy.log(`Project ${projectName} still exists, waiting...`);
+                if (attempt >= maxAttempts) {
+                  throw new Error(
+                    `Project ${projectName} still exists after ${maxAttempts} attempts ` +
+                      `(namespace may be stuck in Terminating state).`,
+                  );
+                }
+                cy.log(
+                  `Project ${projectName} still exists, waiting... ` +
+                    `(attempt ${attempt}/${maxAttempts})`,
+                );
                 // eslint-disable-next-line cypress/no-unnecessary-waiting
                 cy.wait(1000); // Wait 1 second
-                return checkDeleted(); // Recursively check again
+                return checkDeleted(attempt + 1);
               }
               return cy.wrap(true);
             },

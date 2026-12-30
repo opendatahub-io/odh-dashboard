@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/opendatahub-io/data-connect-hub/bff/internal/config"
 	helper "github.com/opendatahub-io/data-connect-hub/bff/internal/helpers"
 	authnv1 "k8s.io/api/authentication/v1"
 	authv1 "k8s.io/api/authorization/v1"
@@ -25,19 +26,21 @@ type TokenKubernetesClient struct {
 	restConfig *rest.Config
 }
 
-func (kc *TokenKubernetesClient) IsClusterAdmin(_ *RequestIdentity) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (kc *TokenKubernetesClient) IsClusterAdmin(ctx context.Context, _ *RequestIdentity) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// We cannot list ClusterRoleBindings here because this client is initialized with a user token,
 	// which typically does not have permissions to read cluster-scoped RBAC resources.
-	// Instead, we use a SelfSubjectAccessReview with wildcard '*' verb and resource,
-	// which safely asks the Kubernetes API server: "Can I do everything?"
-	// If the review returns allowed=true, it means the user has cluster-admin-equivalent permissions.
+	// Instead, we use a SelfSubjectAccessReview with wildcard '*' verb, resource, and group,
+	// which safely asks the Kubernetes API server: "Can I do everything in every group?"
+	// Omitting the group would only cover the core API group, so a user with wildcard core-group
+	// access would be misclassified as a cluster admin.
 	sar := &authv1.SelfSubjectAccessReview{
 		Spec: authv1.SelfSubjectAccessReviewSpec{
 			ResourceAttributes: &authv1.ResourceAttributes{
 				Verb:     "*",
+				Group:    "*",
 				Resource: "*",
 			},
 		},
@@ -57,10 +60,23 @@ func (kc *TokenKubernetesClient) IsClusterAdmin(_ *RequestIdentity) (bool, error
 	return true, nil
 }
 
-// NewTokenKubernetesClient creates a Kubernetes client using a user bearer token.
-// This function is exported to allow downstream code to customize client creation
-// by setting TokenClientFactory.NewTokenKubernetesClientFn.
+// NewTokenKubernetesClient creates a Kubernetes client using a user bearer token with the default
+// BFF client request limits.
 func NewTokenKubernetesClient(token string, logger *slog.Logger) (KubernetesClientInterface, error) {
+	return NewTokenKubernetesClientWithLimits(
+		token, logger, config.DefaultClientQPS, config.DefaultClientBurst,
+	)
+}
+
+// NewTokenKubernetesClientWithLimits creates a Kubernetes client using a user bearer token and
+// explicit client-side request limits. The returned client stores the same limits in its rest
+// config so downstream clients built from it keep the elevated rate.
+func NewTokenKubernetesClientWithLimits(
+	token string,
+	logger *slog.Logger,
+	qps float32,
+	burst int,
+) (KubernetesClientInterface, error) {
 	baseConfig, err := helper.GetKubeconfig()
 	if err != nil {
 		logger.Error("failed to get kubeconfig", "error", err)
@@ -77,6 +93,7 @@ func NewTokenKubernetesClient(token string, logger *slog.Logger) (KubernetesClie
 	cfg.Password = ""
 	cfg.ExecProvider = nil
 	cfg.AuthProvider = nil
+	applyClientRateLimits(cfg, qps, burst)
 
 	clientset, err := kubernetes.NewForConfig(cfg)
 	if err != nil {
@@ -173,7 +190,7 @@ func (kc *TokenKubernetesClient) CanAccessResource(ctx context.Context, _ *Reque
 	if err != nil {
 		return false, fmt.Errorf("failed to check resource access: %w", err)
 	}
-	return response.Status.Allowed, nil
+	return subjectAccessReviewResult(response.Status)
 }
 
 // GetNamespaces returns namespaces accessible to the user.

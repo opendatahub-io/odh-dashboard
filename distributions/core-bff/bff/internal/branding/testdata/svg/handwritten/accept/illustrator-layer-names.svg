@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 36">
+  <defs>
+    <linearGradient id="linear-gradient" x1="0" y1="18" x2="120" y2="18" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#06c"/>
+      <stop offset="1" stop-color="#004080"/>
+    </linearGradient>
+  </defs>
+  <g id="Logo_white" data-name="Logo white">
+    <rect width="120" height="36" rx="4" fill="url(#linear-gradient)"/>
+    <path d="M12 8h10v20H12z" fill="#fff"/>
+  </g>
+</svg>

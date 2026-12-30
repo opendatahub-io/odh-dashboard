@@ -28,13 +28,14 @@ import (
 )
 
 const (
-	Version           = "1.0.0"
-	PathPrefix        = "/data-connect-hub"
-	ApiPathPrefix     = "/api/v1"
-	HealthCheckPath   = "/healthcheck"
-	BackendHealthPath = "/healthcheck/backend"
-	UserPath          = ApiPathPrefix + "/user"
-	NamespacePath     = ApiPathPrefix + "/namespaces"
+	Version             = "1.0.0"
+	PathPrefix          = "/data-connect-hub"
+	ApiPathPrefix       = "/api/v1"
+	HealthCheckPath     = "/healthcheck"
+	BackendHealthPath   = "/healthcheck/backend"
+	UserPath            = ApiPathPrefix + "/user"
+	NamespacePath       = ApiPathPrefix + "/namespaces"
+	NamespaceAccessPath = ApiPathPrefix + "/namespaces/access"
 )
 
 type App struct {
@@ -215,6 +216,7 @@ func (app *App) Routes() http.Handler {
 	// Minimal Kubernetes-backed starter endpoints
 	apiRouter.GET(UserPath, app.UserHandler)
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
+	apiRouter.POST(NamespaceAccessPath, app.GetNamespacesWithAccessHandler)
 	apiRouter.GET(ConnectionsPath, app.GetConnectionsHandler)
 	apiRouter.GET(ConnectionNameAvailabilityPath, app.ConnectionNameAvailabilityHandler)
 	apiRouter.GET(ConnectionTypesPath, app.GetConnectionTypesHandler)

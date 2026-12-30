@@ -233,6 +233,8 @@ cd frontend && pnpm run test:cypress-ci --spec "**/testfile.cy.ts"
 | `-auth-method`          | `AUTH_METHOD`          | `internal` (mock) or `user_token`        | internal      |
 | `-auth-header`          | `AUTH_HEADER`          | Header to read bearer token from         | Authorization |
 | `-auth-prefix`          | `AUTH_PREFIX`          | Expected value prefix                    | Bearer        |
+| `-client-qps`           | `CLIENT_QPS`           | Kubernetes client request rate limit     | 30            |
+| `-client-burst`         | `CLIENT_BURST`         | Kubernetes client request burst limit    | 60            |
 | `-insecure-skip-verify` | `INSECURE_SKIP_VERIFY` | Skip upstream TLS verify (dev only)      | false         |
 
 ---

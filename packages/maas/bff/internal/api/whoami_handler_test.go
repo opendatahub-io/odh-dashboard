@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
@@ -23,6 +24,7 @@ func TestGetWhoAmIHandler(t *testing.T) {
 		upstreamBody        string
 		subscriptionsBody   string
 		closeUpstream       bool
+		tenantHeader        bool
 		wantStatus          int
 		wantCode            string
 		wantMessage         string
@@ -75,6 +77,25 @@ func TestGetWhoAmIHandler(t *testing.T) {
 			wantAdmin:           false,
 		},
 		{
+			name:                "subscription check forbidden preserves identity",
+			upstreamStatus:      http.StatusOK,
+			subscriptionsStatus: http.StatusForbidden,
+			upstreamBody:        `{"sub":"user-123"}`,
+			subscriptionsBody:   `{"error":"Forbidden"}`,
+			wantStatus:          http.StatusOK,
+			wantAdmin:           false,
+		},
+		{
+			name:                "subscription check forbidden preserves identity for selected tenant",
+			upstreamStatus:      http.StatusOK,
+			subscriptionsStatus: http.StatusForbidden,
+			upstreamBody:        `{"sub":"user-123"}`,
+			subscriptionsBody:   `{"error":"Forbidden"}`,
+			tenantHeader:        true,
+			wantStatus:          http.StatusOK,
+			wantAdmin:           false,
+		},
+		{
 			name:           "unauthorized",
 			upstreamStatus: http.StatusUnauthorized,
 			upstreamBody:   `{"error":"Unauthorized"}`,
@@ -97,6 +118,14 @@ func TestGetWhoAmIHandler(t *testing.T) {
 			wantCode:       "403",
 		},
 		{
+			name:           "selected tenant forbidden",
+			upstreamStatus: http.StatusForbidden,
+			upstreamBody:   `{"error":"Forbidden"}`,
+			tenantHeader:   true,
+			wantStatus:     http.StatusNotFound,
+			wantCode:       "tenant_forbidden_mapped",
+		},
+		{
 			name:           "upstream failure",
 			upstreamStatus: http.StatusInternalServerError,
 			upstreamBody:   `{"error":"MaaS unavailable"}`,
@@ -114,11 +143,12 @@ func TestGetWhoAmIHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method != http.MethodGet || (r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions") {
+				requestPath := strings.TrimPrefix(r.URL.Path, "/maas-api")
+				if r.Method != http.MethodGet || (requestPath != "/v1/me" && requestPath != "/v1/subscriptions") {
 					t.Errorf("upstream request = %s %s, want GET /v1/me or GET /v1/subscriptions", r.Method, r.URL.Path)
 				}
 				w.Header().Set("Content-Type", "application/json")
-				if r.URL.Path == "/v1/subscriptions" {
+				if requestPath == "/v1/subscriptions" {
 					status := tt.subscriptionsStatus
 					if status == 0 {
 						status = tt.upstreamStatus
@@ -148,9 +178,20 @@ func TestGetWhoAmIHandler(t *testing.T) {
 				repositories: repos,
 				maasApiURL:   helper.NewMaasApiURLHolder(upstream.URL),
 			}
+			if tt.tenantHeader {
+				cache, _ := newGatewayTestTenantCache([]models.TenantInfo{{
+					Name:    "tenant-a",
+					Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: upstream.URL},
+				}}, nil)
+				defer cache.Stop()
+				app.tenantCache = cache
+			}
 
 			rr := httptest.NewRecorder()
 			req := httptest.NewRequest(http.MethodGet, constants.WhoAmIPath, nil)
+			if tt.tenantHeader {
+				req.Header.Set(constants.MaaSTenantHeader, "tenant-a")
+			}
 			handlerWithMaasApi(app, GetWhoAmIHandler)(rr, req, nil)
 
 			if rr.Code != tt.wantStatus {

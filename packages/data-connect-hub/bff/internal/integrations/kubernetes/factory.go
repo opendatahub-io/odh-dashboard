@@ -16,7 +16,7 @@ func NewKubernetesClientFactory(cfg config.EnvConfig, logger *slog.Logger) (Kube
 	switch cfg.AuthMethod {
 
 	case config.AuthMethodInternal:
-		k8sFactory, err := NewStaticClientFactory(logger)
+		k8sFactory, err := NewStaticClientFactory(logger, cfg.ClientQPS, cfg.ClientBurst)
 		if err != nil {
 			return nil, fmt.Errorf("failed to create static client factory: %w", err)
 		}
@@ -46,8 +46,8 @@ type StaticClientFactory struct {
 	Client KubernetesClientInterface
 }
 
-func NewStaticClientFactory(logger *slog.Logger) (KubernetesClientFactory, error) {
-	client, err := newInternalKubernetesClient(logger)
+func NewStaticClientFactory(logger *slog.Logger, qps float32, burst int) (KubernetesClientFactory, error) {
+	client, err := newInternalKubernetesClient(logger, qps, burst)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create service account client: %w", err)
 	}
@@ -103,20 +103,27 @@ func (f *StaticClientFactory) ValidateRequestIdentity(identity *RequestIdentity)
 //
 
 type TokenClientFactory struct {
-	Logger *slog.Logger
-	Header string
-	Prefix string
+	Logger      *slog.Logger
+	Header      string
+	Prefix      string
+	ClientQPS   float32
+	ClientBurst int
 	// NewTokenKubernetesClientFn is the function used to create token-based Kubernetes clients.
 	// This can be overridden by downstream code to provide custom client creation logic.
 	NewTokenKubernetesClientFn func(token string, logger *slog.Logger) (KubernetesClientInterface, error)
 }
 
 func NewTokenClientFactory(logger *slog.Logger, cfg config.EnvConfig) KubernetesClientFactory {
+	qps, burst := normalizedClientRateLimits(cfg.ClientQPS, cfg.ClientBurst)
 	return &TokenClientFactory{
-		Logger:                     logger,
-		Header:                     cfg.AuthTokenHeader,
-		Prefix:                     cfg.AuthTokenPrefix,
-		NewTokenKubernetesClientFn: NewTokenKubernetesClient,
+		Logger:      logger,
+		Header:      cfg.AuthTokenHeader,
+		Prefix:      cfg.AuthTokenPrefix,
+		ClientQPS:   qps,
+		ClientBurst: burst,
+		NewTokenKubernetesClientFn: func(token string, logger *slog.Logger) (KubernetesClientInterface, error) {
+			return NewTokenKubernetesClientWithLimits(token, logger, qps, burst)
+		},
 	}
 }
 

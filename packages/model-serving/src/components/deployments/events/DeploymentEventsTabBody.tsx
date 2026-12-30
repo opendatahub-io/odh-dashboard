@@ -86,6 +86,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
             <FlexItem flex={{ default: 'flex_1' }}>
               <SearchInput
                 aria-label="Search Events"
+                data-testid="deployment-event-search"
                 placeholder="Filter events..."
                 value={search}
                 onChange={(_event, value) => setSearch(value)}
@@ -96,6 +97,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
               <SimpleSelect
                 ariaLabel={`Severity: ${severity}`}
                 toggleLabel={`Severity: ${severity}`}
+                dataTestId="deployment-event-severity"
                 toggleProps={{ isInForm: true }}
                 value={severity}
                 options={severityOptions}
@@ -119,6 +121,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
               <FlexItem>
                 <Switch
                   id={autoRefreshId}
+                  data-testid="deployment-event-auto-refresh"
                   label={
                     <>
                       <SyncIcon aria-hidden="true" /> Auto-refresh
@@ -143,7 +146,7 @@ const DeploymentEventsTabBody: React.FC<DeploymentEventsTabBodyProps> = ({
       )}
       {visibleRows.length > 0 && (
         <StackItem>
-          <List isPlain isBordered>
+          <List isPlain isBordered data-testid="deployment-event-list">
             {visibleRows.map((row) => (
               <ListItem key={row.uid} data-testid={`deployment-event-${row.uid}`}>
                 <Flex alignItems={{ default: 'alignItemsCenter' }}>

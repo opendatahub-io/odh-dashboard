@@ -7,6 +7,7 @@ import {
   type WorkingProjectProviderProps,
   WorkingProjectProvider,
   WorkingProjectStatusValue,
+  isWorkingProjectRouteSelectionPending,
   requiresWorkingProjectSelection,
   useProjectChangeHandler,
   useWorkingProject,
@@ -54,6 +55,22 @@ describe('WorkingProjectProvider', () => {
   ])('should map status %s to project-selection requirement %s', (status, expected) => {
     expect(requiresWorkingProjectSelection(status)).toBe(expected);
   });
+
+  it.each([
+    [true, 'project-a', undefined, WorkingProjectStatusValue.Loading, true],
+    [true, 'project-a', undefined, WorkingProjectStatusValue.NoProjectSelected, true],
+    [true, 'project-a', 'project-a', WorkingProjectStatusValue.Listed, false],
+    [true, 'project-b', 'project-a', WorkingProjectStatusValue.Listed, false],
+    [false, 'project-a', undefined, WorkingProjectStatusValue.Loading, false],
+    [true, undefined, undefined, WorkingProjectStatusValue.Loading, false],
+  ])(
+    'should detect pending route project selection',
+    (enabled, routeProjectName, activeProjectName, status, expected) => {
+      expect(
+        isWorkingProjectRouteSelectionPending(enabled, routeProjectName, activeProjectName, status),
+      ).toBe(expected);
+    },
+  );
 
   it('should create and resolve a pending project change through the registered handler', async () => {
     const onProjectChange = jest.fn();
@@ -826,6 +843,25 @@ describe('WorkingProjectProvider', () => {
       act(() => working?.selectProject(firstProject));
       expect(onProjectChange).toHaveBeenCalledWith(firstProject);
     }
+  });
+
+  it('should expose the host project source error', () => {
+    const sourceError = new Error('project list failed');
+    let working: WorkingProjectContextType | undefined;
+
+    render(
+      <WorkingProjectProvider
+        status={WorkingProjectStatusValue.ProjectSourceError}
+        sourceError={sourceError}
+        projects={[]}
+        activeProject={null}
+        onProjectChange={jest.fn()}
+      >
+        <WorkingProjectConsumer onContextChange={(value) => (working = value)} />
+      </WorkingProjectProvider>,
+    );
+
+    expect(working?.sourceError).toBe(sourceError);
   });
 
   it('should keep listing-unavailable without validated identities distinct from empty-list', () => {

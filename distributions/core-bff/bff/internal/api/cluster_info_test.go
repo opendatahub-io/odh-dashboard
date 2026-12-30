@@ -1,9 +1,13 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/opendatahub-io/odh-dashboard/distributions/core-bff/bff/internal/models"
 	"github.com/stretchr/testify/assert"
@@ -36,13 +40,13 @@ func TestQueryClusterBranding_Success(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, "ocp", branding)
 }
 
 func TestQueryClusterBranding_NotFound(t *testing.T) {
 	client := k8sfake.NewSimpleClientset()
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
@@ -57,7 +61,7 @@ func TestQueryClusterBranding_MissingField(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
@@ -72,7 +76,7 @@ func TestQueryClusterBranding_MissingConfigKey(t *testing.T) {
 		},
 	}
 	client := k8sfake.NewSimpleClientset(cm)
-	branding := queryClusterBranding(client, testLogger())
+	branding, _ := readClusterBranding(context.Background(), client, testLogger())
 	assert.Equal(t, defaultClusterBranding, branding)
 }
 
@@ -269,4 +273,70 @@ func TestQueryClusterInfo_BothSucceed(t *testing.T) {
 	assert.Equal(t, "abc-def-ghi", info.clusterID)
 	assert.True(t, info.openShiftConfirmed)
 	assert.Equal(t, "dedicated", info.clusterBranding)
+	assert.Nil(t, info.brandingClient)
+}
+
+func consoleConfigClient(t *testing.T, forbiddenReads int32) (*k8sfake.Clientset, *atomic.Int32) {
+	t.Helper()
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      consoleConfigName,
+			Namespace: consoleConfigNamespace,
+		},
+		Data: map[string]string{
+			consoleConfigKey: "customization:\n  branding: ocp\n",
+		},
+	}
+	client := k8sfake.NewSimpleClientset(cm)
+	reads := &atomic.Int32{}
+	client.PrependReactor("get", "configmaps", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if reads.Add(1) <= forbiddenReads {
+			return true, nil, k8serrors.NewForbidden(schema.GroupResource{Resource: "configmaps"}, consoleConfigName, errors.New("no grant yet"))
+		}
+		return false, nil, nil
+	})
+	return client, reads
+}
+
+func TestClusterBranding_RecoversWhenAccessIsGranted(t *testing.T) {
+	typedClient, reads := consoleConfigClient(t, 3)
+	dynClient := clusterVersionClient(clusterVersionObject(map[string]any{"clusterID": "abc"}))
+
+	info, err := queryClusterInfo(typedClient, dynClient, testLogger())
+	require.NoError(t, err)
+	require.Equal(t, defaultClusterBranding, info.GetClusterBranding())
+
+	stop := info.startBrandingRetry(testLogger(), time.Millisecond, 4*time.Millisecond)
+	t.Cleanup(stop)
+	served := info
+
+	assert.Eventually(t, func() bool { return served.GetClusterBranding() == "ocp" }, 5*time.Second, time.Millisecond)
+	assert.Equal(t, int32(4), reads.Load())
+}
+
+func TestClusterBranding_RetryStopsOnShutdown(t *testing.T) {
+	typedClient, reads := consoleConfigClient(t, 1<<30)
+	info := clusterInfo{clusterBranding: defaultClusterBranding, openShiftConfirmed: true, brandingClient: typedClient}
+
+	stop := info.startBrandingRetry(testLogger(), time.Millisecond, time.Millisecond)
+	require.Eventually(t, func() bool { return reads.Load() >= 2 }, 5*time.Second, time.Millisecond)
+	stop()
+	time.Sleep(20 * time.Millisecond)
+	afterStop := reads.Load()
+	time.Sleep(50 * time.Millisecond)
+
+	assert.Equal(t, afterStop, reads.Load())
+	assert.Equal(t, defaultClusterBranding, info.GetClusterBranding())
+}
+
+func TestClusterBranding_NoRetryWhenNotOpenShift(t *testing.T) {
+	typedClient, reads := consoleConfigClient(t, 1<<30)
+	info := clusterInfo{clusterBranding: defaultClusterBranding, brandingClient: typedClient}
+
+	stop := info.startBrandingRetry(testLogger(), time.Millisecond, time.Millisecond)
+	t.Cleanup(stop)
+	time.Sleep(50 * time.Millisecond)
+
+	assert.Equal(t, int32(0), reads.Load())
+	assert.Equal(t, defaultClusterBranding, info.GetClusterBranding())
 }

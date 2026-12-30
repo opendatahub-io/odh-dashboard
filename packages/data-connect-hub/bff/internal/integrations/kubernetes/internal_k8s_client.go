@@ -29,20 +29,22 @@ func (kc *InternalKubernetesClient) CanAccessResource(ctx context.Context, ident
 	if err != nil {
 		return false, fmt.Errorf("failed to check resource access: %w", err)
 	}
-	return response.Status.Allowed, nil
+	return subjectAccessReviewResult(response.Status)
 }
 
 // newInternalKubernetesClient creates a Kubernetes client
 // using the credentials of the running backend to create a single instance of the client
 // If running inside the cluster, it uses the pod's service account.
 // If running locally (e.g. for development), it uses the current user's kubeconfig context.
-func newInternalKubernetesClient(logger *slog.Logger) (KubernetesClientInterface, error) {
+func newInternalKubernetesClient(logger *slog.Logger, qps float32, burst int) (KubernetesClientInterface, error) {
 	// Get kubeconfig
 	kubeconfig, err := helper.GetKubeconfig()
 	if err != nil {
 		logger.Error("failed to get kubeconfig", "error", err)
 		return nil, fmt.Errorf("failed to get kubeconfig: %w", err)
 	}
+
+	applyClientRateLimits(kubeconfig, qps, burst)
 
 	// Create client
 	clientset, err := kubernetes.NewForConfig(kubeconfig)
@@ -68,7 +70,7 @@ func (kc *InternalKubernetesClient) GetNamespaces(ctx context.Context, identity 
 
 	// Optimization 1: Early exit for cluster admins
 	// Check if user is cluster-admin first to avoid individual SAR checks
-	isAdmin, err := kc.IsClusterAdmin(identity)
+	isAdmin, err := kc.IsClusterAdmin(ctx, identity)
 	if err != nil {
 		kc.Logger.Warn("failed to check cluster admin status", "user", identity.UserID, "error", err)
 		// Continue with individual checks if cluster admin check fails
@@ -199,21 +201,23 @@ func (kc *InternalKubernetesClient) GetNamespaces(ctx context.Context, identity 
 	return allowed, nil
 }
 
-func (kc *InternalKubernetesClient) IsClusterAdmin(identity *RequestIdentity) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+func (kc *InternalKubernetesClient) IsClusterAdmin(ctx context.Context, identity *RequestIdentity) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	// We cannot list ClusterRoleBindings here because the service account
 	// running this backend typically does not have permissions to read cluster-scoped RBAC resources.
-	// Instead, we use a SubjectAccessReview with wildcard '*' verb and resource,
-	// which safely asks the Kubernetes API server: "Can this user do everything?"
-	// If the review returns allowed=true, it means the user has cluster-admin-equivalent permissions.
+	// Instead, we use a SubjectAccessReview with wildcard '*' verb, resource, and group,
+	// which safely asks the Kubernetes API server: "Can this user do everything in every group?"
+	// Omitting the group would only cover the core API group, so a user with wildcard core-group
+	// access would be misclassified as a cluster admin.
 	sar := &authv1.SubjectAccessReview{
 		Spec: authv1.SubjectAccessReviewSpec{
 			User:   identity.UserID,
 			Groups: identity.Groups,
 			ResourceAttributes: &authv1.ResourceAttributes{
 				Verb:     "*",
+				Group:    "*",
 				Resource: "*",
 			},
 		},

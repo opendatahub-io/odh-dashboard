@@ -1,4 +1,5 @@
 import React from 'react';
+import { MetadataAnnotation } from '@odh-dashboard/k8s-core';
 import { useSecretOps } from '@odh-dashboard/plugin-core';
 import { getServingRuntimeFromTemplate, isTemplateKind } from '@odh-dashboard/model-serving/shared';
 import { useDeployMethod } from './useDeployMethod';
@@ -119,11 +120,21 @@ export const useModelDeploymentSubmit = (
             ),
         );
 
+        // YAML edit is authoritative. A missing connection annotation means the user wants a
+        // connectionless deployment. An empty annotation, however, is the form-generated marker for
+        // an unnamed hidden connection; it must still create a Secret at submit time.
+        const yamlConnectionSecret =
+          resources.model?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
+        const connectionSecretName =
+          viewMode === 'yaml-edit' ? yamlConnectionSecret : getConnectionSecret(formState);
+        const shouldCreateConnection =
+          viewMode !== 'yaml-edit' || yamlConnectionSecret !== undefined;
+
         await deployModel(
           formState,
           externalData,
           secretOps,
-          getConnectionSecret(formState),
+          connectionSecretName,
           deployMethod.properties,
           existingDeployment,
           resources.model,
@@ -134,6 +145,7 @@ export const useModelDeploymentSubmit = (
           applyAllFieldDataFn,
           runPreDeploy,
           runPostDeploy,
+          { shouldCreateConnection },
         );
 
         try {

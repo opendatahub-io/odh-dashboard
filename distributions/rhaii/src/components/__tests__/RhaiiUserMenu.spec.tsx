@@ -15,6 +15,9 @@ describe('RhaiiUserMenu', () => {
     mockUseBootstrapState.mockReturnValue({
       namespace: 'rhaii-operator',
       userName: 'dev@redhat.com',
+      userID: undefined,
+      clusterID: undefined,
+      isAdmin: false,
     });
   });
 
@@ -32,6 +35,9 @@ describe('RhaiiUserMenu', () => {
     mockUseBootstrapState.mockReturnValue({
       namespace: 'rhaii-operator',
       userName: undefined,
+      userID: undefined,
+      clusterID: undefined,
+      isAdmin: false,
     });
 
     render(<RhaiiUserMenu />);

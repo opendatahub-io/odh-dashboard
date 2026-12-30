@@ -96,6 +96,10 @@ test('patches preserve excluded files while applying adds, deletes, binaries and
   assert.equal(fs.readFileSync(path.join(f.dir, 'target/out.txt'), 'utf8'), 'moving out\n');
 });
 
+test('subtree replay preserves merge changes and resumes at the pinned target', () => {
+  execFileSync('bash', [path.join(scriptDir, 'tests', 'package-subtree-progress.sh')]);
+});
+
 test('excluded-only commits advance tracking through the shared sync loop', (t) => {
   const f = fixture(t, ['local.txt']);
   f.write('local.txt', 'before\n');

@@ -25,7 +25,7 @@ import {
 } from '#~/pages/projects/screens/spawner/spawnerUtils';
 import { ImageStreamSpecTagType } from '#~/k8sTypes';
 import { isElyraVersionOutOfDate } from '#~/concepts/pipelines/elyra/utils';
-import ImageVersionTooltip from './ImageVersionTooltip';
+import NotebookImagePackageDetails from '#~/pages/projects/notebook/NotebookImagePackageDetails';
 
 type ImageVersionSelectorProps = {
   data: ImageVersionSelectDataType;
@@ -53,41 +53,49 @@ const ImageVersionSelector: React.FC<ImageVersionSelectorProps> = ({
   const options = selectOptionObjects.map((optionObject): SimpleSelectOption => {
     const { imageVersion, imageStreamTag } = optionObject;
     const imageBuildDate = getImageVersionBuildDate(imageVersion, imageStreamTag);
+    const dependencies = getImageVersionDependencies(imageVersion, false);
 
-    // Cannot wrap the SelectOption with Tooltip because Select component requires SelectOption as the children
-    // Can only wrap the SelectOption children with Tooltip
-    // But in this way, you will only see the tooltip when you hover the option main text (excluding description), not the whole button
     return {
       key: `${imageStream.metadata.name}-${imageVersion.name}`,
       label: `${imageStream.metadata.name}-${imageVersion.name}`,
       dropdownLabel: (
-        <ImageVersionTooltip dependencies={getImageVersionDependencies(imageVersion, false)}>
-          <Flex>
-            <FlexItem>
-              {`${optionObject.imageVersion.name} ${
-                optionObject.imageVersion.annotations?.['opendatahub.io/notebook-build-commit']
-                  ? `(${optionObject.imageVersion.annotations['opendatahub.io/notebook-build-commit']})`
-                  : ''
-              }`}
-            </FlexItem>
-            <FlexItem align={{ default: 'alignRight' }}>
-              {optionObject.imageVersion.annotations?.[
-                'opendatahub.io/workbench-image-recommended'
-              ] === 'true' && (
-                <Label
-                  data-testid="notebook-image-availability"
-                  isCompact
-                  variant="outline"
-                  status="success"
-                  icon={<CheckCircleIcon />}
-                >
-                  Latest
-                </Label>
-              )}
-            </FlexItem>
-          </Flex>
-        </ImageVersionTooltip>
+        <Flex>
+          <FlexItem>
+            {`${optionObject.imageVersion.name} ${
+              optionObject.imageVersion.annotations?.['opendatahub.io/notebook-build-commit']
+                ? `(${optionObject.imageVersion.annotations['opendatahub.io/notebook-build-commit']})`
+                : ''
+            }`}
+          </FlexItem>
+          <FlexItem align={{ default: 'alignRight' }}>
+            {optionObject.imageVersion.annotations?.[
+              'opendatahub.io/workbench-image-recommended'
+            ] === 'true' && (
+              <Label
+                data-testid="notebook-image-availability"
+                isCompact
+                variant="outline"
+                status="success"
+                icon={<CheckCircleIcon />}
+              >
+                Latest
+              </Label>
+            )}
+          </FlexItem>
+        </Flex>
       ),
+      tooltipProps:
+        dependencies.length > 0
+          ? {
+              content: (
+                <NotebookImagePackageDetails
+                  title="Packages included"
+                  dependencies={dependencies}
+                />
+              ),
+              position: 'right',
+            }
+          : undefined,
       description: (
         <div>
           <div data-testid="workbench-image-version-software">

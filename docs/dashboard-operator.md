@@ -226,7 +226,7 @@ for its remote bundle and one or more `proxyService` targets for its APIs. See
 entry schema.
 
 The ConfigMap also includes:
-- A `coreBff` entry for core-bff proxy routing (routes `/core-bff/api` to port 8943 on the main dashboard Service)
+- A `coreBff` entry for core-bff proxy routing (routes `/core-bff/api` to port 8943; the Node backend sends these calls to the core-bff in its own pod, with the certificate checked against the main dashboard Service name)
 - A `perses` entry if observability is enabled (routes `/perses/api` to the configured Perses service)
 - An `mlflowEmbedded` entry if the mlflow module is deployed (routes to the embedded MLflow UI)
 

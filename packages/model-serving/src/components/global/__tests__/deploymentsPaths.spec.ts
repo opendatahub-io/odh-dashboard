@@ -6,6 +6,7 @@ import {
   deploymentsExternalPath,
   deploymentsInternalPath,
   deploymentsLegacyPath,
+  getDeploymentsProjectPath,
   getLegacyNamespaceFromPath,
   isExternalDeploymentsPath,
 } from '../deploymentsPaths';
@@ -95,6 +96,26 @@ describe('deploymentsPaths', () => {
       expect(isExternalDeploymentsPath('/ai-hub/models/deployments')).toBe(false);
       expect(isExternalDeploymentsPath('/ai-hub/models/deployments/')).toBe(false);
       expect(isExternalDeploymentsPath('/wrong/base/external')).toBe(false);
+    });
+  });
+
+  describe('getDeploymentsProjectPath', () => {
+    it('returns legacy path without deployment subtabs', () => {
+      expect(getDeploymentsProjectPath('ai-tenants', false, deploymentsLegacyPath())).toBe(
+        deploymentsLegacyPath('ai-tenants'),
+      );
+    });
+
+    it('returns internal path on internal deployment route', () => {
+      expect(getDeploymentsProjectPath('ai-tenants', true, deploymentsInternalPath())).toBe(
+        deploymentsInternalPath('ai-tenants'),
+      );
+    });
+
+    it('returns external path on external deployment route', () => {
+      expect(getDeploymentsProjectPath('ai-tenants', true, deploymentsExternalPath())).toBe(
+        deploymentsExternalPath('ai-tenants'),
+      );
     });
   });
 

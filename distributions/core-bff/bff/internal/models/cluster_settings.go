@@ -16,6 +16,9 @@ type ClusterSettings struct {
 	ModelServingPlatformEnabled     ModelServingPlatformEnabled `json:"modelServingPlatformEnabled"`
 	IsDistributedInferencingDefault *bool                       `json:"isDistributedInferencingDefault,omitempty"`
 	DefaultDeploymentStrategy       string                      `json:"defaultDeploymentStrategy,omitempty"`
+
+	// UserTrackingOmitted marks an unavailable GET value or an omitted PUT value.
+	UserTrackingOmitted bool `json:"-"`
 }
 
 // DefaultClusterSettings provides sensible defaults when no CRD or ConfigMap values are available.

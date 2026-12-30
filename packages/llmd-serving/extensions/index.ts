@@ -28,6 +28,18 @@ export type { TopologyConfigsExtensionsType } from './types';
 
 const extensions: LLMDServingExtension[] = [
   ...lifecycleExtensions,
+  {
+    type: 'model-serving.deployment/availability-editor',
+    properties: {
+      platform: SupportedArea.LLMD_SERVING,
+      model: () => import('../src/types').then((m) => m.LLMInferenceServiceModel),
+      tokenAuthResource: 'llminferenceservices',
+      apply: () => import('../src/deployments/deploy').then((m) => m.applyUsersAndAvailability),
+    },
+    flags: {
+      required: [SupportedArea.LLMD_SERVING, 'modelAsService'],
+    },
+  },
   modelServerFieldOverride,
   modelAvailabilityFieldOverride,
   ...commonFieldOverrides,

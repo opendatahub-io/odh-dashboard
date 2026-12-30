@@ -1,7 +1,10 @@
 import * as yaml from 'js-yaml';
 import { LDAP_ADMIN_USER, LDAP_CONTRIBUTOR_USER } from '../../../utils/e2eUsers';
 import { featureStoreGlobal } from '../../../pages/featureStore/featureStoreGlobal';
-import { addUserToProject, deleteOpenShiftProject } from '../../../utils/oc_commands/project';
+import {
+  addUserToProject,
+  deleteOpenShiftProjectBestEffort,
+} from '../../../utils/oc_commands/project';
 import { createCleanProject } from '../../../utils/projectChecker';
 import type { FeatureStoreTestData } from '../../../types';
 import {
@@ -59,7 +62,7 @@ describe('Verify RBAC scoped Feature Store discovery by namespace access', () =>
     deleteFeastRegistryFiles(projectName);
 
     cy.step(`Delete namespace: ${projectName}`);
-    deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
+    deleteOpenShiftProjectBestEffort(projectName);
   });
 
   it(

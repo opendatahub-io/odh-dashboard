@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 )
 
 // Stored is branding that survives ParseStored successfully. Fields for names and About carry values
@@ -23,14 +24,15 @@ type Stored struct {
 }
 
 type storedFile struct {
-	key  string
-	data []byte
+	key       string
+	data      []byte
+	underData bool
 }
 
 // ParseStored consumes string data and binaryData from a brand ConfigMap and produces Stored.
 // Missing maps or maps with no entries mean no brand: (nil, nil). Any validation failure rejects the whole brand.
 // Checks run in order: stray keys, text keys wrongly placed in binaryData, more than one file per slot,
-// product name, portal name, About text, then file rules per slot.
+// binary files under data, product name, portal name, About text, then file rules per slot.
 //
 // Errors name the field or slot when useful (not for unknown keys) and never echo stored values.
 // Key strings show up only on duplicate-file errors, and only for the keys that conflict within a slot.
@@ -49,6 +51,11 @@ func ParseStored(data map[string]string, binaryData map[string][]byte) (*Stored,
 	files, err := slotFiles(data, binaryData)
 	if err != nil {
 		return nil, err
+	}
+	for _, slot := range slots {
+		if f, ok := files[slot.FormName]; ok && f.underData && !textFileTypes[path.Ext(f.key)] {
+			return nil, fmt.Errorf("%s: must be under binaryData, not data", slot.FormName)
+		}
 	}
 
 	s := &Stored{files: files}
@@ -106,7 +113,7 @@ func slotFiles(data map[string]string, binaryData map[string][]byte) (map[string
 				found = append(found, storedFile{key: key, data: bytes.Clone(b)})
 			}
 			if d, ok := data[key]; ok {
-				found = append(found, storedFile{key: key, data: []byte(d)})
+				found = append(found, storedFile{key: key, data: []byte(d), underData: true})
 			}
 		}
 		switch len(found) {
@@ -168,9 +175,9 @@ func (s *Stored) For(ui UI) *Brand {
 	default:
 		return nil
 	}
-	b.LogoLight = s.asset("logo-light", light)
-	b.LogoDark = s.asset("logo-dark", dark)
-	b.Favicon = s.asset("favicon", favicon)
+	b.LogoLight = s.asset(servedLogoLight, light)
+	b.LogoDark = s.asset(servedLogoDark, dark)
+	b.Favicon = s.asset(servedFavicon, favicon)
 	if b.LogoDark == nil {
 		b.LogoDark = b.LogoLight
 	}
@@ -178,6 +185,34 @@ func (s *Stored) For(ui UI) *Brand {
 		b.LogoLight = b.LogoDark
 	}
 	return b
+}
+
+// A brand file is served under one of these names plus the extension of the stored file
+// (/branding/logo-light.png), on either UI, whichever slot the file comes from.
+const (
+	servedLogoLight = "logo-light"
+	servedLogoDark  = "logo-dark"
+	servedFavicon   = "favicon"
+)
+
+// servedFrom lists, for each served name, the slots For can serve under it.
+var servedFrom = map[string][]string{
+	servedLogoLight: {slotLogoLight, slotPortalLogoLight},
+	servedLogoDark:  {slotLogoDark, slotPortalLogoDark},
+	servedFavicon:   {slotFavicon, slotPortalFavicon},
+}
+
+// IsServedName reports whether a brand file can be served under name: a served name plus an
+// extension that one of the slots served under it accepts, matched exactly. A storage key of a
+// portal slot, such as portal-favicon.png, is not a served name.
+func IsServedName(name string) bool {
+	ext := path.Ext(name)
+	for _, form := range servedFrom[strings.TrimSuffix(name, ext)] {
+		if slot, ok := SlotByFormName(form); ok && slices.Contains(slot.extensions, ext) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Stored) has(slot string) bool {

@@ -1,5 +1,5 @@
-import { findConnectedElements } from '@odh-dashboard/internal/components/lineage/graphUtils';
-import { LineageData, TopologyEdgeModel } from '@odh-dashboard/internal/components/lineage/types';
+import { findConnectedElements } from '../../../components/lineage/graphUtils';
+import { LineageData, TopologyEdgeModel } from '../../../components/lineage/types';
 import { mockFeatureStoreLineage } from '../../../__mocks__/mockLineage';
 import { mockEntity } from '../../../__mocks__/mockEntities';
 import { FeatureViewLineage } from '../../../types/lineage';
@@ -11,7 +11,7 @@ import {
   filterNodesWithoutRelationships,
 } from '../utils';
 
-jest.mock('@odh-dashboard/internal/components/lineage/graphUtils', () => ({
+jest.mock('../../../components/lineage/graphUtils', () => ({
   findConnectedElements: jest.fn(),
 }));
 

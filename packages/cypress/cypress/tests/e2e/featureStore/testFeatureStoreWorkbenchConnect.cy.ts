@@ -3,8 +3,8 @@ import { LDAP_ADMIN_USER } from '../../../utils/e2eUsers';
 import { featureStoreGlobal } from '../../../pages/featureStore/featureStoreGlobal';
 import {
   addUserToProject,
-  deleteOpenShiftProject,
-  createOpenShiftProject,
+  deleteOpenShiftProjectBestEffort,
+  recreateOpenShiftProject,
 } from '../../../utils/oc_commands/project';
 import { createCleanProject } from '../../../utils/projectChecker';
 import type { FeatureStoreTestData } from '../../../types';
@@ -59,10 +59,7 @@ describe('Verify user can connect Feature Stores to Workbenches', () => {
       })
       .then(() => {
         cy.step(`Create Data Science Project namespace: ${dspProjectName}`);
-        return deleteOpenShiftProject(dspProjectName, {
-          wait: true,
-          ignoreNotFound: true,
-        }).then(() => createOpenShiftProject(dspProjectName));
+        return recreateOpenShiftProject(dspProjectName);
       });
   });
 
@@ -78,10 +75,10 @@ describe('Verify user can connect Feature Stores to Workbenches', () => {
     deleteFeastRegistryFiles(fsProjectName);
 
     cy.step(`Delete Data Science Project: ${dspProjectName}`);
-    deleteOpenShiftProject(dspProjectName, { wait: false, ignoreNotFound: true });
+    deleteOpenShiftProjectBestEffort(dspProjectName);
 
     cy.step(`Delete Feature Store namespace: ${fsProjectName}`);
-    deleteOpenShiftProject(fsProjectName, { wait: false, ignoreNotFound: true });
+    deleteOpenShiftProjectBestEffort(fsProjectName);
   });
 
   it(

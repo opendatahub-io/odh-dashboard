@@ -20,6 +20,7 @@ import (
 	"github.com/opendatahub-io/mlflow/bff/internal/constants"
 	k8s "github.com/opendatahub-io/mlflow/bff/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/mlflow/bff/internal/models"
+	"github.com/opendatahub-io/mlflow/bff/internal/repositories"
 )
 
 var validPromptName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
@@ -53,9 +54,6 @@ const globalNamespaceFetchTimeout = 10 * time.Second
 
 // MLflowListPromptsHandler returns all prompts from the user's workspace and
 // any configured global namespaces, annotated with scope and sorted by name.
-//
-// TODO(RHOAIUX-2614): pagination is deferred until UX designs clarify how
-// project and global prompts should be paginated.
 func (app *App) MLflowListPromptsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
@@ -74,8 +72,13 @@ func (app *App) MLflowListPromptsHandler(w http.ResponseWriter, r *http.Request,
 	}
 	projectCh := make(chan projectResult, 1)
 	go func() {
-		noPageToken, noMaxResults := "", ""
-		resp, err := app.repositories.Prompts.ListPrompts(ctx, noPageToken, noMaxResults, nameFilter)
+		resp, truncated, err := app.repositories.Prompts.ListAllPrompts(ctx, nameFilter)
+		if err == nil && truncated {
+			app.logger.Warn("Workspace prompt listing truncated at page cap",
+				slog.String("workspace", workspace),
+				slog.Int("pages_fetched", repositories.MaxPromptPages),
+				slog.Int("prompt_count", len(resp.Prompts)))
+		}
 		projectCh <- projectResult{resp, err}
 	}()
 
@@ -167,7 +170,7 @@ func (app *App) fetchGlobalPrompts(r *http.Request, globalNamespaces []string, n
 				return
 			}
 
-			resp, err := app.repositories.Prompts.ListPromptsWithClient(ctx, client, "", "", nameFilter)
+			resp, truncated, err := app.repositories.Prompts.ListAllPromptsWithClient(ctx, client, nameFilter)
 			if err != nil {
 				app.logger.Warn("Failed to fetch prompts from global namespace",
 					slog.String("namespace", ns), slog.Any("error", err))
@@ -175,6 +178,13 @@ func (app *App) fetchGlobalPrompts(r *http.Request, globalNamespaces []string, n
 				failed = append(failed, ns)
 				mu.Unlock()
 				return
+			}
+
+			if truncated {
+				app.logger.Warn("Global namespace prompt listing truncated at page cap",
+					slog.String("namespace", ns),
+					slog.Int("pages_fetched", repositories.MaxPromptPages),
+					slog.Int("prompt_count", len(resp.Prompts)))
 			}
 
 			for i := range resp.Prompts {

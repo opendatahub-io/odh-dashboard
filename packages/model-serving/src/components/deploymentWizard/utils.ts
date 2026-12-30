@@ -1,17 +1,16 @@
 import {
   MetadataAnnotation,
-  getDisplayNameFromK8sResource,
-  getResourceNameFromK8sResource,
   getConnectionTypeRef,
   getModelServingCompatibility,
   getModelServingConnectionTypeName,
   ModelServingCompatibleTypes,
+  getResourceNameFromK8sResource,
 } from '@odh-dashboard/k8s-core';
 import type {
-  SecretKind,
   Connection,
   ConnectionTypeConfigMapObj,
   ProjectKind,
+  SecretKind,
 } from '@odh-dashboard/k8s-core';
 import type { SecretOps } from '@odh-dashboard/plugin-core';
 import { type TokenAuthenticationFieldData } from './fields/TokenAuthenticationField';
@@ -45,6 +44,7 @@ import type {
 } from '../../../extension-points';
 import { DeploymentAssemblyFn } from '../../../extension-points/deployment-wizard';
 import { isDeploymentAuthEnabled } from '../../concepts/auth';
+import { isExistingResource } from '../../concepts/utils';
 
 export const getDeploymentWizardRoute = (): string => {
   return '/ai-hub/models/deployments/deploy';
@@ -65,9 +65,12 @@ export const getExternalRouteFromDeployment = (deployment: Deployment): boolean 
   );
 };
 
+/**
+ * The token authentication field's data for a deployment, read from its `authTokenSecrets`. A
+ * deployment that doesn't hold them (e.g. a watched one) needs them loaded onto it first.
+ */
 export const getTokenAuthenticationFromDeployment = (
-  deployment: Deployment,
-  deploymentSecrets: SecretKind[],
+  deployment: Deployment & { authTokenSecrets: Deployment['authTokenSecrets'] },
   platformAuthCheck?: (deployment: Deployment) => boolean,
 ): TokenAuthenticationFieldData | undefined => {
   const isTokenAuthEnabled = isDeploymentAuthEnabled(deployment, platformAuthCheck);
@@ -77,18 +80,30 @@ export const getTokenAuthenticationFromDeployment = (
     return [];
   }
 
-  // Not persisted yet (YAML editor round-trip for a new deployment) — no token state to
-  // restore, so pass undefined and let the field default (auto-check) apply
-  if (!deployment.model.metadata.resourceVersion) {
+  const { authTokenSecrets = [] } = deployment;
+
+  // Auth is on but there are no secrets: pass undefined and let the default (auto-check) apply
+  if (authTokenSecrets.length === 0) {
     return undefined;
   }
 
-  return deploymentSecrets.map((secret) => ({
-    uuid: secret.metadata.uid ?? '',
-    k8sName: getResourceNameFromK8sResource(secret),
-    displayName: getDisplayNameFromK8sResource(secret),
-    error: '',
-  }));
+  return authTokenSecrets.map((secret, index) => {
+    // A secret assembled from a row whose name was left empty has an empty display name: keep the
+    // row empty and invalid instead of naming it after the resource
+    const displayName =
+      secret.metadata.annotations?.['openshift.io/display-name'] ??
+      getResourceNameFromK8sResource(secret);
+    return {
+      // Only tells the rows of this list apart. Not the secret's uid or name: rows whose display
+      // names get the same resource name (e.g. `my-token` and `my token`) share those
+      uuid: String(index),
+      // Only a saved secret has a name to keep: one that isn't saved is named when it's assembled,
+      // after the deployment name of that moment
+      ...(isExistingResource(secret) ? { k8sName: getResourceNameFromK8sResource(secret) } : {}),
+      displayName,
+      error: displayName ? '' : 'Required',
+    };
+  });
 };
 
 // Deploy paths that assemble the model internally (e.g. KServe) don't provide
@@ -116,6 +131,7 @@ export const deployModel = async (
   applyAllFieldDataFn?: DeploymentAssemblyFn,
   runPreDeploy?: RunPreDeployFns,
   runPostDeploy?: RunPostDeployFns,
+  { shouldCreateConnection = true }: { shouldCreateConnection?: boolean } = {},
 ): Promise<Deployment> => {
   const projectName = wizardState.project.projectName || modelResource?.metadata.namespace;
   if (!projectName) {
@@ -138,19 +154,21 @@ export const deployModel = async (
   const dryRunModelResource = structuredClone(modelResourceWithNamespace);
   delete dryRunModelResource?.metadata.annotations?.[MetadataAnnotation.ConnectionName];
 
+  const createConnection = async (dryRun: boolean): Promise<SecretKind | undefined> =>
+    shouldCreateConnection
+      ? handleConnectionCreation(
+          secretOps,
+          wizardState.createConnectionData.data,
+          projectName,
+          wizardState.modelLocationData.data,
+          secretName,
+          dryRun,
+          wizardState.modelLocationData.selectedConnection,
+        )
+      : undefined;
+
   // Dry run order doesn't matter since they don't change cluster state
-  const dryRuns: Promise<unknown>[] = [];
-  dryRuns.push(
-    handleConnectionCreation(
-      secretOps,
-      wizardState.createConnectionData.data,
-      projectName,
-      wizardState.modelLocationData.data,
-      secretName,
-      true,
-      wizardState.modelLocationData.selectedConnection,
-    ),
-  );
+  const dryRuns: Promise<unknown>[] = [createConnection(true)];
   if (runPreDeploy) {
     dryRuns.push(
       runPreDeploy(
@@ -193,18 +211,11 @@ export const deployModel = async (
   // ----- Real Runs -----
 
   // Create secret
-  const newSecret = await handleConnectionCreation(
-    secretOps,
-    wizardState.createConnectionData.data,
-    projectName,
-    wizardState.modelLocationData.data,
-    secretName,
-    false,
-    wizardState.modelLocationData.selectedConnection,
-  );
+  const newSecret = await createConnection(false);
 
   // newSecret.metadata.name is the name of the secret created during secret creation,
-  const createdSecretName = newSecret?.metadata.name ?? secretName;
+  const createdSecretName =
+    newSecret?.metadata.name ?? (shouldCreateConnection ? secretName : undefined);
 
   // Create deployment
   const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);

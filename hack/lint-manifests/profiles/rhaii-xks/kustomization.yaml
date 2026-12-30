@@ -1,0 +1,31 @@
+# Complete deployment context for the controller's XKS/RHAII render.
+# lifecycle_xks.go selects manifests/distributions/rhaii, injects
+# ApplicationsNamespace, and supplies rhaii-dashboard-namespace so the
+# ServiceAccount subjects and Certificate DNS names follow the applied
+# namespace. The bundle's checked-in default is the same RHOAI namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/distributions/rhaii
+patches:
+  # lifecycle_xks.go always supplies these values from the applications
+  # namespace and the cluster's cert-manager configuration. Pin the same
+  # controller contract here so the lint corpus does not depend on the
+  # bundle's unchecked defaults.
+  - target:
+      kind: ConfigMap
+      name: rhaii-dashboard-params
+    patch: |-
+      - op: replace
+        path: /data/rhaii-dashboard-namespace
+        value: redhat-ods-applications
+      - op: replace
+        path: /data/certificate-issuer-name
+        value: rhai-ca-issuer
+      - op: replace
+        path: /data/certificate-issuer-kind
+        value: ClusterIssuer
+      - op: replace
+        path: /data/certificate-issuer-group
+        value: cert-manager.io

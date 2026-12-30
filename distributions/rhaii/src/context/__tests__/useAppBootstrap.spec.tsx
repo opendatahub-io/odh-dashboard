@@ -11,7 +11,13 @@ const jsonResponse = (body: unknown): Response =>
 const errorResponse = (status: number): Response =>
   ({ ok: false, status, json: async () => ({}) } as Response);
 
-const bootstrapStatus = { namespace: 'rhaii-operator', userName: 'dev@redhat.com' };
+const bootstrapStatus = {
+  namespace: 'rhaii-operator',
+  userName: 'dev@redhat.com',
+  userID: undefined,
+  clusterID: undefined,
+  isAdmin: false,
+};
 
 const fetchMock = jest.fn<Promise<Response>, Parameters<typeof fetch>>();
 

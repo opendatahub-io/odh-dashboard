@@ -158,7 +158,14 @@ func mcpDeploymentErrorStatus(err error) int {
 }
 
 func handleMcpDeploymentError(app *api.App, w http.ResponseWriter, r *http.Request, err error) {
-	switch mcpDeploymentErrorStatus(err) {
+	status := mcpDeploymentErrorStatus(err)
+	if r.Method == http.MethodGet && (apierrors.IsInvalid(err) || apierrors.IsBadRequest(err)) {
+		// Validation failures on reads indicate a server-side error; write failures
+		// (including delete admission rejections) retain their actionable 400 response.
+		status = http.StatusInternalServerError
+	}
+
+	switch status {
 	case http.StatusBadRequest:
 		app.BadRequest(w, r, errors.New(kubernetesStatusMessage(err)))
 	case http.StatusNotFound:

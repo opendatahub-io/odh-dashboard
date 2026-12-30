@@ -1,0 +1,16 @@
+# OWNERS
+
+approvers:
+  - observability-approvers
+  - platform-approvers
+
+reviewers:
+  - observability-reviewers
+  - platform-reviewers
+
+labels:
+  - area/observability
+  - area/manifests
+
+options:
+  no_parent_owners: true

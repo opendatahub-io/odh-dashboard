@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/opendatahub-io/maas-library/bff/internal/constants"
 	"github.com/opendatahub-io/maas-library/bff/internal/integrations/maas"
 )
 
@@ -18,6 +19,8 @@ type HTTPError struct {
 type ErrorPayload struct {
 	Code    string `json:"code"`
 	Message string `json:"message"`
+	// Field is the JSON name of the invalid request field, when the error is about one field.
+	Field string `json:"field,omitempty"`
 }
 
 func (app *App) LogError(r *http.Request, err error) {
@@ -63,6 +66,21 @@ func (app *App) serverErrorResponse(w http.ResponseWriter, r *http.Request, err 
 
 	var upstreamErr *maas.MaasUpstreamError
 	if errors.As(err, &upstreamErr) {
+		if upstreamErr.StatusCode == http.StatusForbidden && len(r.Header.Values(constants.MaaSTenantHeader)) > 0 {
+			app.logger.Warn("MaaS gateway returned forbidden; mapping to tenant-safe not found",
+				"upstreamStatus", upstreamErr.StatusCode,
+				"method", r.Method,
+				"uri", r.URL.RequestURI())
+			httpError := &HTTPError{
+				StatusCode: http.StatusNotFound,
+				Error: ErrorPayload{
+					Code:    "tenant_forbidden_mapped",
+					Message: "Access to the requested tenant resource is forbidden",
+				},
+			}
+			app.errorResponse(w, r, httpError)
+			return
+		}
 		message = upstreamErr.Error()
 		switch {
 		case upstreamErr.StatusCode == 0, upstreamErr.StatusCode >= http.StatusInternalServerError:

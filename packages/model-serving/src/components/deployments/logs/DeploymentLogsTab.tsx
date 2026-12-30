@@ -224,6 +224,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
           >
             <SimpleSelect
               ariaLabel="Pod"
+              dataTestId="deployment-log-pod"
               previewDescription={false}
               isDisabled={checking || restricted || Boolean(discovery?.error)}
               toggleProps={{
@@ -284,11 +285,13 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
           >
             <SimpleSelect
               ariaLabel="Container"
-              toggleProps={
-                isExpanded
-                  ? { isInForm: true, className: 'pf-v6-u-max-width', style: expandedSelectWidth }
-                  : { isInForm: true }
-              }
+              dataTestId="deployment-log-container"
+              toggleProps={{
+                isInForm: true,
+                ...(isExpanded
+                  ? { className: 'pf-v6-u-max-width', style: expandedSelectWidth }
+                  : {}),
+              }}
               toggleLabel={
                 isExpanded && hasContainer && container ? fullToggleLabel(container) : undefined
               }
@@ -317,6 +320,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
           <FlexItem>
             <SimpleSelect
               ariaLabel="Container instance"
+              dataTestId="deployment-log-instance"
               toggleProps={{ isInForm: true }}
               popperProps={{ maxWidth: 'calc(100vw - 2rem)' }}
               value={previous ? 'previous' : 'current'}
@@ -348,11 +352,13 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
               // Popper doesn't reposition when the modal resizes without a viewport resize.
               key={isExpanded ? 'expanded' : 'default'}
               content="New log output is available."
+              data-testid="deployment-log-refresh-cue"
               trigger="manual"
               isVisible={hasNewOutput}
             >
               <Button
                 variant={hasNewOutput ? 'primary' : 'secondary'}
+                data-testid="deployment-log-refresh"
                 onClick={() => {
                   refresh();
                   fireDeploymentDiagnosticsEvent(
@@ -386,6 +392,7 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
               <Button
                 variant="plain"
                 aria-label="Download snapshot"
+                data-testid="deployment-log-download"
                 icon={<DownloadIcon />}
                 isAriaDisabled={!target || !appliedText}
                 onClick={downloadSnapshot}

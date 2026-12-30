@@ -1,6 +1,7 @@
 package branding
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -66,6 +67,84 @@ func TestAboutTextRules(t *testing.T) {
 				assert.NoError(t, err)
 			}
 			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// We spell out code points numerically so they appear in the test file; rune literals would not.
+var hiddenFormatting = []rune{
+	0x202A, 0x202B, 0x202C, 0x202D, 0x202E, // directional embedding and override controls
+	0x2066, 0x2067, 0x2068, 0x2069, // isolated directional formatting runs
+	0x200B, 0x2060, 0xFEFF, // invisible space/joiner glyphs and the byte-order mark
+	0x2028, 0x2029, // separators for lines and paragraphs
+	// The rest of category Cf, both ends of each range. Fixed code points, so the test does not
+	// depend on the Unicode tables of the Go release.
+	0x2061, 0x2064, // invisible operators
+	0x206A, 0x206F, // deprecated format characters
+	0xFFF9, 0xFFFB, // interlinear annotation characters
+	0x180E,                    // Mongolian vowel separator
+	0xE0001, 0xE0020, 0xE007F, // language tag and the tag characters
+	0x0600, 0x06DD, // visible Arabic number sign and end of ayah, refused with the rest of Cf
+}
+
+func TestHiddenFormattingIsRefused(t *testing.T) {
+	for _, r := range hiddenFormatting {
+		c := string(r)
+		t.Run(fmt.Sprintf("U+%04X", r), func(t *testing.T) {
+			_, err := checkName("Acme" + c + "Cloud")
+			assert.ErrorIs(t, err, errNameCharacters, "inside a name")
+			_, err = checkName(c)
+			assert.ErrorIs(t, err, errNameCharacters, "a name of only this character is refused")
+			_, err = checkName(" " + c + " " + c)
+			assert.ErrorIs(t, err, errNameCharacters, "a name of only this character and spaces is refused")
+			_, err = checkAboutText("Line one" + c + "Line two")
+			assert.ErrorIs(t, err, errAboutCharacters, "inside the About text")
+			_, err = checkAboutText(c + "Line one")
+			assert.ErrorIs(t, err, errAboutCharacters, "at the start of the About text")
+			_, err = checkAboutText("Line one" + c)
+			assert.ErrorIs(t, err, errAboutCharacters, "at the end of the About text, not trimmed away")
+		})
+	}
+}
+
+func TestTagFlagIsRefused(t *testing.T) {
+	// The Scotland flag: a black flag, the tag characters "gbsct" and a cancel tag.
+	scotland := string([]rune{0x1F3F4, 0xE0067, 0xE0062, 0xE0073, 0xE0063, 0xE0074, 0xE007F})
+	_, err := checkName("Acme " + scotland)
+	assert.ErrorIs(t, err, errNameCharacters)
+	_, err = checkAboutText("Acme " + scotland)
+	assert.ErrorIs(t, err, errAboutCharacters)
+}
+
+func TestScriptCharactersAreAllowed(t *testing.T) {
+	const (
+		zwnj       = 0x200C
+		zwj        = 0x200D
+		softHyphen = 0x00AD
+		lrm        = 0x200E
+		rlm        = 0x200F
+		alm        = 0x061C
+	)
+	for _, tc := range []struct {
+		rule string
+		in   string
+	}{
+		{"a zero width non-joiner, as in Persian", "می" + string(rune(zwnj)) + "خواهم"},
+		{"a zero width joiner, as in an emoji sequence", "Acme 👩" + string(rune(zwj)) + "💻"},
+		{"a soft hyphen", "Acme" + string(rune(softHyphen)) + "Cloud"},
+		{"a right-to-left name with a right-to-left mark", "אקמי" + string(rune(rlm)) + " AI"},
+		{"a left-to-right mark", "Acme" + string(rune(lrm)) + " AI"},
+		{"an Arabic letter mark", "أكمي" + string(rune(alm)) + " AI"},
+		{"a regional-indicator flag", "Acme " + string([]rune{0x1F1EF, 0x1F1F5})},
+		{"an emoji with variation selector-16", "Acme " + string([]rune{0x2764, 0xFE0F})},
+	} {
+		t.Run(tc.rule, func(t *testing.T) {
+			name, err := checkName(tc.in)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.in, name)
+			about, err := checkAboutText(tc.in)
+			assert.NoError(t, err)
+			assert.Equal(t, tc.in, about)
 		})
 	}
 }

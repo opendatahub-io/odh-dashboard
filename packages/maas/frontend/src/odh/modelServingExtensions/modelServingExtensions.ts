@@ -6,7 +6,10 @@ import {
   WizardFieldExtension,
   WizardFieldExtractorExtension,
 } from '@odh-dashboard/model-serving/extension-points/deployment-wizard';
-import { ModelServingDeploymentsBannerExtension } from '@odh-dashboard/model-serving/extension-points';
+import type {
+  ModelServingDeploymentsBannerExtension,
+  ModelServingDeploymentUserAccess,
+} from '@odh-dashboard/model-serving/extension-points';
 import { MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
 import type { MaaSFieldType, MaaSFieldValue } from './modelDeploymentWizard/MaaSEndpointCheckbox';
 
@@ -17,9 +20,20 @@ export type ModelServingExtensions =
   | WizardFieldApplyExtension<MaaSFieldValue, LLMdDeployment>
   | WizardFieldExtractorExtension<MaaSFieldValue, LLMdDeployment>
   | WizardFieldDeploymentFunctionsExtension<MaaSFieldValue, LLMdDeployment>
-  | ModelServingDeploymentsBannerExtension;
+  | ModelServingDeploymentsBannerExtension
+  | ModelServingDeploymentUserAccess<LLMdDeployment>;
 
 const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
+  {
+    type: 'model-serving.deployments-table/user-access',
+    flags: { required: [MODEL_AS_SERVICE_ID, SupportedArea.LLMD_SERVING] },
+    properties: {
+      platform: SupportedArea.LLMD_SERVING,
+      isSubscribed: () =>
+        import('./modelDeploymentWizard/maasDeploymentTransformer').then((m) => m.isMaaSDeployment),
+      PendingIndicator: () => import('./MaaSDeploymentAccessPending').then((m) => m.default),
+    },
+  },
   {
     type: 'model-serving.deployment/wizard-field',
     flags: {

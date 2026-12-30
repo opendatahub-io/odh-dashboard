@@ -4,6 +4,7 @@ import {
   DescriptionListDescription,
   DescriptionListGroup,
   DescriptionListTerm,
+  Truncate,
 } from '@patternfly/react-core';
 
 type TaskDetailsPrintKeyValuesProps = {
@@ -15,12 +16,14 @@ const TaskDetailsPrintKeyValues: React.FC<TaskDetailsPrintKeyValuesProps> = ({ i
     isHorizontal
     isCompact
     horizontalTermWidthModifier={{
-      default: '16ch',
+      default: 'minmax(16ch, 40%)',
     }}
   >
     {items.map((result, i) => (
       <DescriptionListGroup style={{ alignItems: 'start' }} key={`item-${i}`}>
-        <DescriptionListTerm>{result.label}</DescriptionListTerm>
+        <DescriptionListTerm>
+          <Truncate content={result.label} />
+        </DescriptionListTerm>
         <DescriptionListDescription data-testid={`${result.label}-item`}>
           {result.value}
         </DescriptionListDescription>

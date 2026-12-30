@@ -1,8 +1,8 @@
 import React from 'react';
 import { render as rtlRender, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { LineageNode } from '@odh-dashboard/internal/components/lineage/types';
-import { useLineageClick } from '@odh-dashboard/internal/components/lineage/LineageClickContext';
+import { LineageNode } from '../../../../components/lineage/types';
+import { useLineageClick } from '../../../../components/lineage/LineageClickContext';
 import { TrackingProvider } from '../../../../__tests__/unit/testUtils/TrackingProvider';
 import { useFeatureStoreProject } from '../../../../FeatureStoreContext';
 import FeatureStoreLineageNodePopover from '../FeatureStoreLineageNodePopover';
@@ -10,7 +10,7 @@ import FeatureStoreLineageNodePopover from '../FeatureStoreLineageNodePopover';
 const render = (ui: React.ReactElement) => rtlRender(<TrackingProvider>{ui}</TrackingProvider>);
 
 jest.mock('../../../../FeatureStoreContext');
-jest.mock('@odh-dashboard/internal/components/lineage/LineageClickContext');
+jest.mock('../../../../components/lineage/LineageClickContext');
 
 const useFeatureStoreProjectMock = jest.mocked(useFeatureStoreProject);
 const useLineageClickMock = jest.mocked(useLineageClick);

@@ -226,6 +226,18 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 		}
 	}
 
+	// RHAII model lifecycle: user A deploys in test-ns-a, user B is read-only in test-ns-b.
+	if len(users) > 1 {
+		if err := createLLMInferenceServiceRBAC(ctx, mockK8sClient, users[1].UserName, "test-ns-a", false); err != nil {
+			return err
+		}
+	}
+	if len(users) > 2 {
+		if err := createLLMInferenceServiceRBAC(ctx, mockK8sClient, users[2].UserName, "test-ns-b", true); err != nil {
+			return err
+		}
+	}
+
 	if len(users) > 1 && len(users[1].Groups) > 1 {
 		err = createGroupAccessRBAC(ctx, mockK8sClient, users[1].Groups[1], "test-ns-a", "dashboard-ns-a")
 		if err != nil {
@@ -238,6 +250,10 @@ func setupMock(ctx context.Context, mockK8sClient k8sclient.Interface, dynClient
 		if err != nil {
 			return fmt.Errorf("failed to set up group access to namespace: %w", err)
 		}
+	}
+
+	if err := createBrandTestData(ctx, mockK8sClient); err != nil {
+		return fmt.Errorf("failed to create brand test data: %w", err)
 	}
 
 	if err := createGatewayTestData(ctx, dynClient); err != nil {

@@ -72,7 +72,7 @@ Runs BEFORE Docker build to catch issues in <1 minute:
   - Why: Keeps the simulator independent of the mutable published Core BFF `:main` image
 
 - ✅ **RHAII PR image build** (`distributions/rhaii/Dockerfile`)
-  - Builds: The RHAII frontend shell, embedded Core BFF, and Model Serving federated remote from the PR checkout
+  - Builds: The RHAII frontend with bundled Model Serving and LLM-d deployment extensions, plus the embedded Core BFF, from the PR checkout
   - Output: Saved as the `rhaii-dashboard-image` artifact for its dedicated image smoke-test cluster
   - Why: Catches image-build and packaged-asset regressions independently of the ODH dashboard/operator integration scenario
 
@@ -112,8 +112,8 @@ Runs BEFORE Docker build to catch issues in <1 minute:
 
 - ✅ **PR-image smoke checks**
   - Waits: For the RHAII deployment rollout
-  - Tests: `/healthcheck`, the root HTML shell, and the Model Serving `/_mf/modelServing/remoteEntry.js` response
-  - Catches: BFF startup failures, missing static assets, and a broken same-origin federated remote in the PR-built image
+  - Tests: `/healthcheck`, the root HTML shell, and the JavaScript assets referenced by the shell
+  - Catches: BFF startup failures, missing JavaScript assets, and HTML fallback responses for those assets
 
 > **Scope**: This is image-level validation only. It does not validate RHAII/XKS production manifests, Gateway or HTTPRoute behavior, dashboard-operator reconciliation, related-image injection, Quay publication, or Konflux component onboarding.
 

@@ -91,7 +91,7 @@ describe('Verify models can be registered in a model registry', () => {
   it(
     'Registers models via model registry using object storage and URI',
     {
-      tags: ['@Dashboard', '@ModelRegistry', '@ModelRegistryCI', '@Smoke', '@SmokeSet4'],
+      tags: ['@Dashboard', '@ModelRegistry', '@ModelRegistryCI', '@Smoke', '@SmokeSet4', '@S390X'],
     },
     () => {
       cy.step('Log into the application');
@@ -190,7 +190,7 @@ describe('Verify models can be registered in a model registry', () => {
   it(
     'Registers a new version via versions view',
     {
-      tags: ['@Dashboard', '@ModelRegistry', '@ModelRegistryCI', '@Smoke', '@SmokeSet4'],
+      tags: ['@Dashboard', '@ModelRegistry', '@ModelRegistryCI', '@Smoke', '@SmokeSet4', '@S390X'],
     },
     () => {
       cy.step('Log into the application');
@@ -246,7 +246,7 @@ describe('Verify models can be registered in a model registry', () => {
   it(
     'Registers and stores a model to an OCI destination',
     {
-      tags: ['@Dashboard', '@ModelRegistry', '@NonConcurrent', '@Smoke', '@SmokeSet4'],
+      tags: ['@Dashboard', '@ModelRegistry', '@NonConcurrent', '@Smoke', '@SmokeSet4', '@S390X'],
     },
     () => {
       cy.step('Log into the application');
@@ -368,7 +368,7 @@ describe('Verify models can be registered in a model registry', () => {
   it(
     'Registers and stores a model to an OCI destination using URI origin',
     {
-      tags: ['@Dashboard', '@ModelRegistry', '@NonConcurrent', '@Smoke', '@SmokeSet4'],
+      tags: ['@Dashboard', '@ModelRegistry', '@NonConcurrent', '@Smoke', '@SmokeSet4', '@S390X'],
     },
     () => {
       cy.step('Log into the application');

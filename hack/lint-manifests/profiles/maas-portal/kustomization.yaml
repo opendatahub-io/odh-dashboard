@@ -1,0 +1,108 @@
+# Deployment context for the MaaS Portal bundle. maas_portal.go renders
+# manifests/distributions/maas-portal with ApplicationsNamespace and writes the
+# runtime parameter values before rendering. Use the RHOAI defaults here so
+# replacements exercise non-empty subjects, routes, and workload arguments.
+# Operator namespace is installation-specific; redhat-ods-operator is the
+# default RHOAI operator namespace.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: redhat-ods-applications
+resources:
+  - ../../../../manifests/distributions/maas-portal
+configMapGenerator:
+  - name: maas-portal-params
+    behavior: merge
+    literals:
+      - dashboard-namespace=redhat-ods-applications
+      - operator-namespace=redhat-ods-operator
+      - perses-namespace=redhat-ods-monitoring
+      - gateway-name=data-science-gateway
+      - maas-portal-federation-config=maas-portal-federation-config
+    options:
+      disableNameSuffixHash: true
+replacements:
+  - source:
+      kind: ConfigMap
+      name: maas-portal-params
+      fieldPath: data.dashboard-namespace
+    targets:
+      - select:
+          group: rbac.authorization.k8s.io
+          version: v1
+          kind: RoleBinding
+          name: maas-portal-rhods-operator-subscription
+        fieldPaths:
+          - subjects.0.namespace
+      - select:
+          group: rbac.authorization.k8s.io
+          version: v1
+          kind: RoleBinding
+          name: maas-portal-opendatahub-operator-subscription
+        fieldPaths:
+          - subjects.0.namespace
+      - select:
+          kind: Deployment
+          name: maas-portal
+        fieldPaths:
+          - spec.template.spec.containers.[name=maas-portal].args.5
+        options:
+          delimiter: "="
+          index: 1
+      - select:
+          kind: NetworkPolicy
+          name: maas-portal
+        fieldPaths:
+          - spec.egress.2.to.0.namespaceSelector.matchLabels.[kubernetes.io/metadata.name]
+          - spec.egress.3.to.0.namespaceSelector.matchLabels.[kubernetes.io/metadata.name]
+  - source:
+      kind: ConfigMap
+      name: maas-portal-params
+      fieldPath: data.operator-namespace
+    targets:
+      - select:
+          kind: Deployment
+          name: maas-portal
+        fieldPaths:
+          - spec.template.spec.containers.[name=maas-portal].env.[name=OPERATOR_NAMESPACE].value
+  - source:
+      kind: ConfigMap
+      name: maas-portal-params
+      fieldPath: data.perses-namespace
+    targets:
+      - select:
+          kind: NetworkPolicy
+          name: maas-portal-perses
+        fieldPaths:
+          - spec.egress.0.to.0.namespaceSelector.matchLabels.[kubernetes.io/metadata.name]
+  - source:
+      kind: ConfigMap
+      name: maas-portal-params
+      fieldPath: data.gateway-name
+    targets:
+      - select:
+          group: gateway.networking.k8s.io
+          version: v1
+          kind: HTTPRoute
+          name: maas-portal
+        fieldPaths:
+          - spec.parentRefs.0.name
+  - source:
+      kind: ConfigMap
+      name: maas-portal-params
+      fieldPath: data.maas-portal-federation-config
+    targets:
+      - select:
+          kind: Deployment
+          name: maas-portal
+        fieldPaths:
+          - spec.template.spec.volumes.[name=maas-portal-federation-config].configMap.name
+patches:
+  - target:
+      group: rbac.authorization.k8s.io
+      version: v1
+      kind: ClusterRoleBinding
+      name: maas-portal
+    patch: |-
+      - op: replace
+        path: /subjects/0/namespace
+        value: redhat-ods-applications

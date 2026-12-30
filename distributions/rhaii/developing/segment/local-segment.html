@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Local Segment events</title>
+    <style>
+      :root { color-scheme: light dark; font: 16px system-ui, sans-serif; }
+      body { max-width: 64rem; margin: 3rem auto; padding: 0 1rem; }
+      h1 { margin-bottom: 0.5rem; }
+      #status { margin-bottom: 1.5rem; }
+      details { border-block-start: 1px solid GrayText; padding: 0.75rem 0; }
+      summary { cursor: pointer; overflow-wrap: anywhere; }
+      time { margin-inline-start: 0.75rem; color: GrayText; white-space: nowrap; }
+      pre { padding: 1rem; background: Field; color: FieldText; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Local Segment events</h1>
+      <p id="status" role="status">Connecting to the receiver…</p>
+      <div id="events"></div>
+    </main>
+    <script>
+      const statusMessage = document.querySelector('#status');
+      const events = document.querySelector('#events');
+      let previous = '';
+
+      async function refresh() {
+        try {
+          const response = await fetch('/events');
+          if (!response.ok) throw new Error('Receiver unavailable');
+          const body = await response.text();
+          const received = JSON.parse(body);
+          const message = received.length
+            ? `Showing ${received.length} recent events. Open an event to inspect its payload.`
+            : 'Waiting for events ...';
+          if (statusMessage.textContent !== message) statusMessage.textContent = message;
+          if (body === previous) return;
+          previous = body;
+
+          const open = new Set(Array.from(events.querySelectorAll('details[open]'),
+            (event) => event.dataset.receivedAt));
+          events.replaceChildren(...received.map(({ receivedAt, payload }) => {
+            const detail = document.createElement('details');
+            detail.dataset.receivedAt = receivedAt;
+            detail.open = open.has(receivedAt);
+            const summary = document.createElement('summary');
+            const name = payload.event || payload.properties?.title;
+            summary.textContent = name ? `${payload.type} · ${name}` : payload.type;
+            const time = document.createElement('time');
+            time.dateTime = receivedAt;
+            time.textContent = new Date(receivedAt).toLocaleTimeString();
+            summary.append(time);
+            const json = document.createElement('pre');
+            json.textContent = JSON.stringify(payload, null, 2);
+            detail.append(summary, json);
+            return detail;
+          }));
+        } catch {
+          statusMessage.textContent = 'Receiver unavailable. Retrying…';
+        } finally {
+          window.setTimeout(refresh, 1000);
+        }
+      }
+
+      refresh();
+    </script>
+  </body>
+</html>
