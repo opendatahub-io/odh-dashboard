@@ -21,7 +21,7 @@ import {
   forceDashboardConfigRefresh,
   createGenAiPromptViaAPI,
   deleteGenAiPromptViaAPI,
-  waitForNemoGuardrailsReady,
+  waitForNemoGuardrailsWithCA,
 } from '../../../utils/oc_commands/genAi';
 import {
   enableMlflowBackend,
@@ -33,7 +33,7 @@ import type { CustomEndpointTestData, SharedE2EModel } from '../../../types';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { genAiPlayground } from '../../../pages/genAiPlayground';
 import { issueMaaSTestKey, revokeMaaSTestKey } from '../../../utils/maasApiKeyFlow';
-import { provisionSharedModelCustomEndpoint } from '../../../utils/oc_commands/maas';
+import { prepareSharedModelCustomEndpoint } from '../../../utils/oc_commands/maas';
 
 const NEMO_GUARDRAILS_LOCAL_PORT = Number(Cypress.env('CY_NEMO_GUARDRAILS_LOCAL_PORT') ?? 9443);
 
@@ -54,14 +54,16 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
   let testData: Omit<CustomEndpointTestData, 'modelId' | 'endpointUrl'>;
   let modelId: string;
   let endpointUrl: string;
+  let trustedEndpointHost: string;
+  let gatewayCaConfigMap: string;
   let endpointApiKey: string;
   let sharedModelKeyId: string | undefined;
   let externalProvidersBaseline: boolean | undefined;
-  let projectCreated = false;
+  let projectCleanupRequired = false;
   let portForwardHandle: PortForwardHandle | null = null;
   let nemoPortForwardHandle: PortForwardHandle | null = null;
+  const createdPrompts: string[] = [];
   const projectName = `custom-ep-e2e-${generateTestUUID()}`;
-  const trustedEndpointHost = `shared-model-proxy.${projectName}.svc:8443`;
 
   retryableBefore(() => {
     const sharedModel = Cypress.env('SHARED_E2E_MODEL') as Partial<SharedE2EModel> | undefined;
@@ -90,8 +92,8 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       enableExternalProviders();
 
       cy.step(`Create project ${projectName}`);
-      createCleanProject(projectName).then((created) => {
-        projectCreated = created;
+      createCleanProject(projectName, () => {
+        projectCleanupRequired = true;
       });
       waitForUserProjectAccess(projectName, HTPASSWD_CLUSTER_ADMIN_USER.USERNAME);
 
@@ -105,8 +107,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       );
 
       cy.step('Configure the shared Qwen model as an OpenAI-compatible custom endpoint');
-      provisionSharedModelCustomEndpoint(projectName, namespace, name).then((url) => {
-        endpointUrl = url;
+      prepareSharedModelCustomEndpoint(projectName, namespace, name).then((endpoint) => {
+        endpointUrl = endpoint.endpointUrl;
+        trustedEndpointHost = endpoint.gatewayHost;
+        gatewayCaConfigMap = endpoint.caConfigMapName;
         return issueMaaSTestKey(projectName, maas.subscriptionName).then(({ id, key }) => {
           sharedModelKeyId = id;
           endpointApiKey = key;
@@ -124,7 +128,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         testData.prompt.commitMessage,
       )
         .its('status')
-        .should('be.oneOf', [200, 201]);
+        .should('be.oneOf', [200, 201])
+        .then(() => {
+          createdPrompts.push(testData.prompt.name);
+        });
 
       cy.step('Create second prompt via Gen AI BFF API');
       createGenAiPromptViaAPI(
@@ -134,41 +141,36 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         testData.prompt2.commitMessage,
       )
         .its('status')
-        .should('be.oneOf', [200, 201]);
+        .should('be.oneOf', [200, 201])
+        .then(() => {
+          createdPrompts.push(testData.prompt2.name);
+        });
     });
   });
 
   after(() => {
-    let revokeStatus: number | undefined;
     stopPortForward(portForwardHandle);
     stopPortForward(nemoPortForwardHandle);
-    if (sharedModelKeyId) {
-      cy.step('Revoke the shared model test key');
-      revokeMaaSTestKey(sharedModelKeyId).then((status) => {
-        revokeStatus = status;
-      });
-    }
-
-    if (projectCreated) {
-      cy.step('Delete test prompt from MLflow');
-      deleteGenAiPromptViaAPI(projectName, testData.prompt.name);
-    }
 
     if (externalProvidersBaseline !== undefined) {
       cy.step('Restore externalProviders in OdhDashboardConfig');
       disableExternalProviders(externalProvidersBaseline);
     }
 
+    if (createdPrompts.length) {
+      cy.step('Delete test prompts from MLflow');
+      createdPrompts.forEach((name) => deleteGenAiPromptViaAPI(projectName, name));
+    }
+
     cy.step('Clean up MLflow features');
     disablePromptManagementFeatures();
 
-    if (projectCreated) {
+    if (projectCleanupRequired) {
       deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
     }
     if (sharedModelKeyId) {
-      cy.then(() =>
-        expect(revokeStatus, 'MaaS test key revocation status').to.be.oneOf([200, 404]),
-      );
+      cy.step('Revoke the shared model test key');
+      revokeMaaSTestKey(sharedModelKeyId).should('be.oneOf', [200, 404]);
     }
   });
 
@@ -246,15 +248,19 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       cy.step('Wait for OGX Server to be ready');
       waitForOGXServerReady(projectName);
 
-      cy.step('Wait for NemoGuardrails and its published Service to be ready');
+      cy.step('Wait for NemoGuardrails with the trusted MaaS gateway CA');
       // Local port must match the BFF's NEMO_GUARDRAILS_URL. Override the default 9443
       // with CY_NEMO_GUARDRAILS_LOCAL_PORT when the local BFF uses another port.
-      waitForNemoGuardrailsReady(projectName).then(({ namespace, name, port }) => {
-        cy.step('Start port-forward for the published NeMo Guardrails Service');
-        startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then((handle) => {
-          nemoPortForwardHandle = handle;
-        });
-      });
+      waitForNemoGuardrailsWithCA(projectName, gatewayCaConfigMap).then(
+        ({ namespace, name, port }) => {
+          cy.step('Start port-forward for the published NeMo Guardrails Service');
+          startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then(
+            (handle) => {
+              nemoPortForwardHandle = handle;
+            },
+          );
+        },
+      );
 
       cy.step('Wait for playground service to be created');
       waitForResource('service', testData.lsdServiceName, projectName);

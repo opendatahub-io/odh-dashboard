@@ -117,15 +117,16 @@ export const buildMaaSInferenceUrl = (
   return `https://${host}/${ns}/${model}${path}`;
 };
 
-/** Present the real MaaS inference route as a custom endpoint within the test project. */
-export const provisionSharedModelCustomEndpoint = (
+/** Prepare the shared MaaS endpoint and its CA bundle for the test project's guardrails. */
+export const prepareSharedModelCustomEndpoint = (
   project: string,
   modelProject: string,
   modelName: string,
-): Cypress.Chainable<string> => {
+): Cypress.Chainable<{ endpointUrl: string; gatewayHost: string; caConfigMapName: string }> => {
   assertValidK8sNamespace(project);
   assertValidK8sNamespace(modelProject);
   assertValidK8sLabel(modelName, 'model name');
+  const caConfigMapName = 'shared-model-gateway-ca';
 
   return getGatewayHostForMaaS().then((gatewayHost) => {
     if (!/^[a-z0-9.-]+$/.test(gatewayHost)) {
@@ -143,26 +144,16 @@ export const provisionSharedModelCustomEndpoint = (
         const caConfigMap = dump({
           apiVersion: 'v1',
           kind: 'ConfigMap',
-          metadata: { name: 'shared-model-proxy-gateway-ca' },
-          data: { 'ca.crt': stdout },
+          metadata: { name: caConfigMapName },
+          data: { 'ca-bundle.crt': stdout },
         });
-        return cy
-          .fixture('resources/shared-e2e-model/custom-endpoint-proxy.yaml', 'utf8')
-          .then((yamlContent: string) => {
-            const proxy = replacePlaceholdersInYaml(yamlContent, {
-              GATEWAY_HOST: gatewayHost,
-              MODEL_NAMESPACE: modelProject,
-              MODEL_NAME: modelName,
-            });
-            return applyOpenShiftYaml(`${caConfigMap}---\n${proxy}`, project);
-          });
+        return applyOpenShiftYaml(caConfigMap, project);
       })
-      .then(() =>
-        cy.exec(`oc -n ${project} rollout status deployment/shared-model-proxy --timeout=120s`, {
-          timeout: 135000,
-        }),
-      )
-      .then(() => `https://shared-model-proxy.${project}.svc:8443/v1`);
+      .then(() => ({
+        endpointUrl: buildMaaSInferenceUrl(gatewayHost, modelProject, modelName, '/v1'),
+        gatewayHost,
+        caConfigMapName,
+      }));
   });
 };
 

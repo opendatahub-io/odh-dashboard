@@ -370,6 +370,7 @@ export interface NemoGuardrailsService {
 
 const NEMO_GUARDRAILS_MAX_ATTEMPTS = 360;
 const NEMO_GUARDRAILS_POLL_INTERVAL_MS = 5000;
+const isDNSLabel = (value: string): boolean => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value);
 
 /**
  * Wait for the project's NemoGuardrails CR and its published Service endpoint to become ready.
@@ -392,7 +393,6 @@ export const waitForNemoGuardrailsReady = (
     ).then(({ stdout }) => {
       const endpoint = new URL(stdout.trim());
       const [name, serviceNamespace, serviceSegment] = endpoint.hostname.split('.');
-      const isDNSLabel = (value: string): boolean => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value);
       if (
         !isDNSLabel(name) ||
         !isDNSLabel(serviceNamespace) ||
@@ -422,6 +422,47 @@ export const waitForNemoGuardrailsReady = (
       ).then(() => ({ namespace: serviceNamespace, name, port }));
     });
   });
+
+/** Add the MaaS ingress CA alongside the default roots in the test's NeMo workload. */
+export const waitForNemoGuardrailsWithCA = (
+  namespace: string,
+  caConfigMapName: string,
+): Cypress.Chainable<NemoGuardrailsService> => {
+  if (!isDNSLabel(namespace) || !isDNSLabel(caConfigMapName)) {
+    throw new Error('NeMo CA namespace and ConfigMap name must be DNS labels');
+  }
+
+  return waitForResource('nemoguardrails', 'nemoguardrails', namespace)
+    .then(() =>
+      patchOpenShiftResource(
+        'nemoguardrails',
+        'nemoguardrails',
+        JSON.stringify({
+          spec: {
+            caBundleConfig: { configMapName: caConfigMapName, configMapKeys: ['ca-bundle.crt'] },
+          },
+        }),
+        namespace,
+      ),
+    )
+    .then(() => waitForNemoGuardrailsReady(namespace))
+    .then((service) => {
+      // TrustyAI prefixes copied ConfigMaps when NeMo runs in a shared namespace.
+      const mountedConfigMap =
+        service.namespace === namespace ? caConfigMapName : `${service.name}-${caConfigMapName}`;
+      return pollUntilSuccess(
+        `oc get deployment ${service.name} -n ${service.namespace} -o json | jq -e --arg ca '${mountedConfigMap}' '.spec.template.spec.volumes | any(.configMap.name == $ca)'`,
+        `NeMo deployment to mount ${caConfigMapName}`,
+      )
+        .then(() =>
+          cy.exec(
+            `oc rollout status deployment/${service.name} -n ${service.namespace} --timeout=120s`,
+            { timeout: 135000 },
+          ),
+        )
+        .then(() => service);
+    });
+};
 
 /**
  * Create a prompt via the Gen AI BFF MLflow prompts API.
@@ -460,19 +501,32 @@ export const createGenAiPromptViaAPI = (
 
 /**
  * Delete a prompt via the Gen AI BFF MLflow prompts API.
- * Silently succeeds if the prompt does not exist.
+ * Missing prompts and transport failures do not stop the rest of teardown.
  *
  * @param namespace - The workspace/namespace for the prompt.
  * @param name - Prompt name to delete.
  */
 export const deleteGenAiPromptViaAPI = (namespace: string, name: string): void => {
-  cy.request({
-    method: 'DELETE',
-    url: `/gen-ai/api/v1/mlflow/prompts/${encodeURIComponent(name)}?namespace=${encodeURIComponent(
-      namespace,
-    )}`,
-    failOnStatusCode: false,
-  });
+  const url = `/gen-ai/api/v1/mlflow/prompts/${encodeURIComponent(
+    name,
+  )}?namespace=${encodeURIComponent(namespace)}`;
+  cy.window({ log: false })
+    .then(async (win) => {
+      try {
+        const response = await win.fetch(url, {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(10000),
+        });
+        return response.status;
+      } catch {
+        return null;
+      }
+    })
+    .then((status) => {
+      if (status === null || (status >= 400 && status !== 404)) {
+        cy.log(`Could not delete MLflow prompt ${name} (status: ${status ?? 'unreachable'})`);
+      }
+    });
 };
 
 export const waitForDsciCondition = (
