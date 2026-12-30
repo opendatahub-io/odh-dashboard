@@ -756,7 +756,7 @@ const PoliciesSection: React.FC<PoliciesSectionProps> = ({
 };
 
 type ExpandedModelContentProps = {
-  modelId?: string;
+  modelId: string;
   modelNamespace?: string;
   subscriptions: Array<ModelOverviewSubscription & { modelRefs?: ModelSubscriptionRef[] }>;
   policies: ModelOverviewPolicy[];
@@ -767,7 +767,7 @@ type ExpandedModelContentProps = {
 type DeleteTarget<T> = { resource: T; token: number };
 
 const ExpandedModelContent: React.FC<ExpandedModelContentProps> = ({
-  modelId = 'test-model',
+  modelId,
   modelNamespace,
   subscriptions,
   policies,

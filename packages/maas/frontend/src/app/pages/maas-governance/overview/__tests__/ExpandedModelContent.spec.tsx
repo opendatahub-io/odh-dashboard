@@ -76,6 +76,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -96,6 +97,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription({ deletionTimestamp: '2026-11-23T00:00:00Z' })]}
           policies={[mockPolicy({ deletionTimestamp: '2026-11-23T00:00:00Z' })]}
           returnTo="/maas-governance/overview"
@@ -117,6 +119,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas/maas-governance/overview"
@@ -147,6 +150,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -177,6 +181,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription({ name: 'sub-a' }), mockSubscription({ name: 'sub-b' })]}
           policies={[]}
           returnTo="/maas-governance/overview"
@@ -223,6 +228,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[]}
           policies={[mockPolicy({ name: 'policy-a' })]}
           returnTo="/maas-governance/overview"
@@ -260,6 +266,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -288,6 +295,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -317,6 +325,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -345,6 +354,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[mockSubscription()]}
           policies={[mockPolicy()]}
           returnTo="/maas-governance/overview"
@@ -369,6 +379,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[
             {
               name: 'team-sub',
@@ -401,6 +412,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[
             {
               name: 'team-sub',
@@ -426,6 +438,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[]}
           policies={[]}
           returnTo="/maas/maas-governance/overview?view=groups"
@@ -450,6 +463,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[]}
           policies={[]}
           returnTo="/maas/maas-governance/overview"
@@ -473,6 +487,7 @@ describe('ExpandedModelContent', () => {
     render(
       <MemoryRouter>
         <ExpandedModelContent
+          modelId="test-model"
           subscriptions={[
             {
               name: 'team-sub',
