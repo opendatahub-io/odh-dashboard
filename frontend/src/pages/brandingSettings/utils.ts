@@ -144,7 +144,10 @@ export const hasStoredBranding = (stored: BrandingSettings): boolean =>
   Object.keys(stored.files).length > 0 ||
   stored.status.state === 'Invalid';
 
-/** The portal name that applies while the field is empty. */
+/**
+ * The placeholder of the portal name: the product name, else the build's name. With both names empty the
+ * portal really keeps its own title.
+ */
 export const getPortalNamePlaceholder = (values: BrandingFormValues): string =>
   trimName(values.productName) || PRODUCT_IDENTITY_NAME;
 

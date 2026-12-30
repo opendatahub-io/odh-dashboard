@@ -219,7 +219,11 @@ describe('buildBrandingFormData', () => {
 
 describe('toBrandingRefusal', () => {
   it.each([
-    ['productName: must not be empty', 'productName', 'Product name must not be empty.'],
+    [
+      'productName: must not contain <, > or control characters',
+      'productName',
+      'Product name must not contain <, > or control characters.',
+    ],
     [
       'portalName: must be at most 64 characters',
       'portalName',

@@ -259,8 +259,8 @@ describe('Branding settings', () => {
   it('should show the reason of any other load error', () => {
     [
       {
-        response: refusal(403, 'you are not a dashboard administrator'),
-        reason: 'You are not a dashboard administrator.',
+        response: refusal(403, 'insufficient permissions for this operation'),
+        reason: 'Insufficient permissions for this operation.',
       },
       {
         response: refusal(500, 'the server encountered a problem'),
@@ -462,7 +462,7 @@ describe('Branding settings', () => {
     interceptGet();
     cy.intercept(
       { method: 'PUT', pathname: BRANDING_PATH },
-      refusal(400, 'portalName: must not contain control or format characters'),
+      refusal(400, 'portalName: must not contain <, > or control characters'),
     ).as('saveBranding');
     brandingSettings.visit();
     brandingSettings.findInput('productName').clear().type('Other name');
@@ -471,7 +471,7 @@ describe('Branding settings', () => {
 
     brandingSettings
       .findFieldError('portalName')
-      .should('contain.text', 'Portal name must not contain control or format characters.');
+      .should('contain.text', 'Portal name must not contain <, > or control characters.');
     brandingSettings.findInput('portalName').should('be.focused');
     brandingSettings.findSaveError().should('not.exist');
     brandingSettings.findInput('productName').should('have.value', 'Other name');
