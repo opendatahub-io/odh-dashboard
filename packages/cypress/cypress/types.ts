@@ -1015,6 +1015,7 @@ export type ExternalVectorStoreTestData = {
     fileName: string;
     content: string;
     question: string;
+    sharedModelQuestion: string;
     expectedContentFragment: string;
   };
   llamaStack: {

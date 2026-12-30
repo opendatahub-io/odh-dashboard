@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/opendatahub-io/maas-library/bff/internal/config"
+	"github.com/opendatahub-io/maas-library/bff/internal/models"
 )
 
 const (
@@ -55,6 +56,7 @@ func (h *MaasApiURLHolder) Set(url string) {
 type MaasApiDiscoveryResult struct {
 	MaasApiURL         string
 	TenantDiscoveryURL string
+	Tenants            []models.TenantInfo
 }
 
 // DiscoverMaasApiURLFunc discovers the MaaS API URLs. Production uses DiscoverMaasApiURL;

@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 
@@ -41,4 +42,17 @@ func (r *ModelsRepository) ListModels(ctx context.Context, headers http.Header) 
 	r.logger.Debug("Listing MaaS models")
 
 	return r.maasClient.ListModels(ctx, headers)
+}
+
+// ForMaasAPIURL returns a request-scoped repository whose client targets the
+// supplied MaaS API base URL. An empty URL returns the shared repository.
+func (r *ModelsRepository) ForMaasAPIURL(maasAPIURL string) (*ModelsRepository, error) {
+	if maasAPIURL == "" {
+		return r, nil
+	}
+	client, err := r.maasClient.CloneWithBaseURL(maasAPIURL)
+	if err != nil {
+		return nil, fmt.Errorf("configure tenant MaaS API client: %w", err)
+	}
+	return &ModelsRepository{logger: r.logger, maasClient: client}, nil
 }

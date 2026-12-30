@@ -16,7 +16,7 @@ These paths represent the **standardized inter-BFF API** for all odh-dashboard p
 | `POST` | `/api/v1/api-keys/search` | Search API-key metadata for the authenticated user |
 | `GET`  | `/api/v1/models`   | List models using the authenticated request identity |
 | `GET`  | `/api/v1/subscriptions` | List subscriptions visible to the authenticated user |
-| `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL   |
+| `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL for the default or requested tenant   |
 
 ---
 
@@ -37,13 +37,17 @@ Keep this list current: **add a row in the same PR** that introduces or changes 
 - **Create key:** Request body uses the mod-arch envelope; include **`ephemeral: true`** when the use case is short-lived keys (callers may hardcode this in middleware so end users do not need to).
 - **Search keys:** The search route returns key metadata only; plaintext API keys are never recoverable after creation. AutoRAG uses deterministic name, principal, subscription, and active-status filters to reconcile an ambiguous create response without writing an unknown credential.
 - **List models:** Only **`X-MaaS-Return-All-Models`** is forwarded to MaaS API, preserving enriched model results for Gen-AI consumers. Other incoming headers, including gateway-added headers and cookies, are not forwarded. As with API-key requests, the MaaS BFF sets `Content-Type` and derives `Authorization` from the authenticated request identity.
+- **Tenant selection:** All MaaS gateway-backed routes accept the optional **`X-MaaS-Tenant`** header: `/models`, `/whoami`, `/usage-dashboards`, `/api-keys`, `/api-keys-config`, `/api-keys/search`, `/api-keys/search/tenant`, `/api-keys/bulk-revoke`, `/api-keys/:id`, `/subscriptions`, `/subscriptions/:id`, `/admin-subscriptions`, and `/gateway-url`. The MaaS BFF consumes the header to select a tenant-specific gateway and never forwards it to MaaS API. Without the header, callers use the current default gateway. With the header, tenant resolution fails closed with **`503 tenant_lookup_unavailable`** when discovery cannot confirm the tenant.
 - **Subscription filtering:** AutoRAG requests the enriched all-model response and filters by each model's returned `subscriptions` metadata. Consumers must not assume that an `X-MaaS-Subscription` header is forwarded.
 - **Auth:** Each consumer must send credentials the MaaS BFF expects (e.g. token header for `user_token` mode, or Kubeflow identity headers for `internal` mode).
 - **Availability:** Contract routes may return **`503 Service Unavailable`** while the upstream `maas-api` is not yet discoverable (for example MaaS is not installed on the cluster). The BFF process itself stays up and retries discovery in the background.
+- **Gateway authorization:** When `X-MaaS-Tenant` selects a tenant, a MaaS gateway `403` is returned as `404 tenant_forbidden_mapped` so callers cannot distinguish tenant existence. Requests without the tenant header retain normal upstream authorization errors, and Kubernetes authorization failures retain their Kubernetes status.
 
 ### `GET /api/v1/gateway-url`
 
 Returns the externally reachable MaaS API base URL discovered from the `maas-default-gateway` tenant. The URL includes the `/maas-api` path and is appropriate for workload-to-MaaS calls such as `/v1/api-keys`.
+
+Send the optional `x-maas-tenant` header to resolve a tenant from the BFF's shared service-account-backed tenant cache. The BFF trims the value and matches it case-insensitively. Without the header, callers receive the current default MaaS gateway URL.
 
 **Success `200 OK`**
 
@@ -56,6 +60,14 @@ Returns the externally reachable MaaS API base URL discovered from the `maas-def
 ```
 
 Returns **`503 Service Unavailable`** while MaaS gateway discovery has not completed.
+
+**Tenant-scoped errors**
+
+- **`400 Bad Request`** with `tenant_header_invalid`: the header is empty or contains more than one value.
+- **`404 Not Found`** with `tenant_not_found`: the requested tenant is absent from the tenant cache.
+- **`409 Conflict`** with `tenant_no_route_host`: the tenant exists but has no externally reachable gateway URL.
+
+If tenant discovery cannot confirm a requested tenant, the BFF returns **`503 tenant_lookup_unavailable`** instead of falling back to the default gateway.
 
 ---
 
@@ -76,6 +88,8 @@ The Gen-AI and AutoRAG BFFs call the contract endpoints in production. The bulle
 ## Expected request and response shapes (MaaS BFF)
 
 ### `POST /api/v1/api-keys`
+
+**Request headers** — the optional `X-MaaS-Tenant` header selects a tenant-specific MaaS gateway. It is consumed by the MaaS BFF and is not forwarded upstream.
 
 **Request body** — mod-arch envelope:
 
@@ -108,7 +122,7 @@ The Gen-AI and AutoRAG BFFs call the contract endpoints in production. The bulle
 
 ### `GET /api/v1/models`
 
-**Request:** no body. The optional `X-MaaS-Return-All-Models` header is forwarded to MaaS API; all other incoming headers are excluded. The BFF sets `Content-Type` and derives `Authorization` from the authenticated request identity.
+**Request:** no body. The optional `X-MaaS-Tenant` header selects a tenant-specific MaaS gateway and is not forwarded upstream. The optional `X-MaaS-Return-All-Models` header is forwarded to MaaS API; other incoming headers are excluded. The BFF sets `Content-Type` and derives `Authorization` from the authenticated request identity.
 
 **Success `200 OK`**
 

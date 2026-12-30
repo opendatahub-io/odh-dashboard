@@ -9,6 +9,14 @@ const distribution = YAML.parse(
 const genAiPackage = require('../../../../packages/gen-ai/package.json');
 
 describe('MaaS Portal Gen AI registration', () => {
+  it('should keep MaaS service templates disabled by default', () => {
+    const maas = distribution.packages.bundled.find(
+      (entry) => entry.package === '@odh-dashboard/maas',
+    );
+
+    expect(maas.featureFlags.maasServiceTemplates).toBe(false);
+  });
+
   it('should use the shared extension entry point', () => {
     const genAi = distribution.packages.bundled.find(
       (entry) => entry.package === '@odh-dashboard/gen-ai',

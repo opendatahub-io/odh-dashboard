@@ -4,7 +4,7 @@ const GEN_AI_CUSTOM_ENDPOINTS_FLAG =
 const GEN_AI_MULTIMODAL_FLAGS =
   'devFeatureFlags=aiAssetCustomEndpoints=true,genAiImageUpload=true,genAiAudioUpload=true,modelAsService=false';
 const GEN_AI_EXTERNAL_VECTOR_STORES_FLAG =
-  'devFeatureFlags=aiAssetCustomEndpoints=true,externalVectorStores=true,modelAsService=false';
+  'devFeatureFlags=aiAssetCustomEndpoints=true,externalVectorStores=true';
 const GEN_AI_GUARDRAILS_FLAG =
   'devFeatureFlags=aiAssetCustomEndpoints=true,guardrails=true,modelAsService=false';
 const GEN_AI_ALL_FLAGS =
@@ -37,8 +37,14 @@ class GenAiPlayground {
     cy.url().should('include', `/gen-ai-studio/assets/${projectName}`);
   }
 
-  navigateToAssetsWithExternalVectorStores(projectName: string) {
-    cy.visit(`/gen-ai-studio/assets/${projectName}?${GEN_AI_EXTERNAL_VECTOR_STORES_FLAG}`);
+  externalVectorStoreFeatureFlags(useMaaS = false) {
+    return `${GEN_AI_EXTERNAL_VECTOR_STORES_FLAG},modelAsService=${useMaaS}`;
+  }
+
+  navigateToAssetsWithExternalVectorStores(projectName: string, useMaaS = false) {
+    cy.visit(
+      `/gen-ai-studio/assets/${projectName}?${this.externalVectorStoreFeatureFlags(useMaaS)}`,
+    );
     cy.url().should('include', `/gen-ai-studio/assets/${projectName}`);
   }
 
@@ -114,7 +120,14 @@ class GenAiPlayground {
   }
 
   findSubscriptionToggle(options?: { timeout?: number }) {
-    return cy.findByTestId('subscription-selector-toggle', options);
+    return cy
+      .findByTestId('chatbot-settings-page-tab-content-model', options)
+      .findByTestId('subscription-selector-toggle', options);
+  }
+
+  selectSubscription(subscriptionName: string, options?: { timeout?: number }) {
+    this.findSubscriptionToggle(options).click();
+    cy.contains('[role="option"]', subscriptionName, options).click();
   }
 
   findStopButton(options?: { timeout?: number }) {
@@ -276,6 +289,12 @@ class GenAiPlayground {
     cy.contains('[role="menuitem"]', modelName, options).should('be.visible').click();
   }
 
+  selectModelFromDropdownById(modelId: string, options?: { timeout?: number }) {
+    this.findModelToggleButton(options).click();
+    const optionId = new RegExp(`^model-option-.*${Cypress._.escapeRegExp(modelId)}$`);
+    cy.findByTestId(optionId, options).click();
+  }
+
   verifyModelIsSelected(modelName: string) {
     this.findModelToggleButton().should('contain', modelName);
   }
@@ -434,6 +453,10 @@ class GenAiPlayground {
       });
     this.findSettingsButton().should('have.attr', 'aria-expanded', 'true');
     this.findSettingsPanelHeader({ timeout: 10000 }).should('be.visible');
+  }
+
+  findSettingsModelTab() {
+    return cy.findByTestId('chatbot-settings-page-tab-model');
   }
 
   findSettingsPromptTab() {

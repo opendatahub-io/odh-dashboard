@@ -35,6 +35,7 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 		subscriptionCode int
 		subscriptionBody string
 		persesNS         string
+		tenantHeader     bool
 		wantStatus       int
 		wantNames        []string
 		wantOrganization bool
@@ -73,6 +74,11 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 			persesNS: "redhat-ods-monitoring", wantStatus: http.StatusForbidden,
 		},
 		{
+			name: "selected tenant upstream denies caller", identity: &kubernetes.RequestIdentity{Token: "denied-token"},
+			upstreamCode: http.StatusForbidden, upstreamBody: `{"error":"Forbidden"}`,
+			persesNS: "redhat-ods-monitoring", tenantHeader: true, wantStatus: http.StatusNotFound,
+		},
+		{
 			name: "invalid token is rejected before dashboard reads", identity: &kubernetes.RequestIdentity{Token: "invalid-token"},
 			upstreamCode: http.StatusUnauthorized, upstreamBody: `{"error":{"code":"UNAUTHORIZED","message":"invalid token"}}`,
 			persesNS: "redhat-ods-monitoring", wantStatus: http.StatusUnauthorized,
@@ -97,7 +103,8 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions" {
+				if r.URL.Path != "/v1/me" && r.URL.Path != "/v1/subscriptions" &&
+					r.URL.Path != "/maas-api/v1/me" && r.URL.Path != "/maas-api/v1/subscriptions" {
 					t.Errorf("unexpected MaaS API path: %s", r.URL.Path)
 				}
 				if tt.identity != nil && r.Header.Get("Authorization") != "Bearer "+tt.identity.Token {
@@ -153,7 +160,18 @@ func TestGetUsageDashboardsHandler(t *testing.T) {
 				maasApiURL:              helper.NewMaasApiURLHolder(upstream.URL),
 				kubernetesClientFactory: &kubernetes.TokenClientFactory{},
 			}
+			if tt.tenantHeader {
+				cache, _ := newGatewayTestTenantCache([]models.TenantInfo{{
+					Name:    "tenant-a",
+					Gateway: models.GatewayMetadata{Name: "gateway", ExternalURL: upstream.URL},
+				}}, nil)
+				defer cache.Stop()
+				app.tenantCache = cache
+			}
 			req := httptest.NewRequest(http.MethodGet, constants.UsageDashboardsPath, nil)
+			if tt.tenantHeader {
+				req.Header.Set(constants.MaaSTenantHeader, "tenant-a")
+			}
 			if tt.identity != nil {
 				req = req.WithContext(context.WithValue(req.Context(), constants.RequestIdentityKey, tt.identity))
 			}
