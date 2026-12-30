@@ -7,10 +7,11 @@ import {
   mockModelRegistry,
   mockModelRegistryService,
 } from '@odh-dashboard/internal/__mocks__/mockModelRegistryService';
+import { mockModelVersionList } from '@odh-dashboard/internal/__mocks__/mockModelVersionList';
 import { mockRegisteredModelList } from '@odh-dashboard/internal/__mocks__/mockRegisteredModelsList';
 import { DataScienceStackComponent } from '@odh-dashboard/plugin-core/areas';
 import { modelRegistry } from '../../../pages/modelRegistry';
-import { ServiceModel } from '../../../utils/models';
+import { SelfSubjectAccessReviewModel, ServiceModel } from '../../../utils/models';
 import { asClusterAdminUser, asProjectEditUser } from '../../../utils/mockUsers';
 
 const MODEL_REGISTRY_API_VERSION = 'v1';
@@ -73,6 +74,18 @@ const initWithRegistry = () => {
     { path: { modelRegistryName: 'modelregistry-sample', apiVersion: MODEL_REGISTRY_API_VERSION } },
     { data: mockRegisteredModelList({ items: [] }) },
   );
+  cy.interceptOdh(
+    `GET /model-registry/api/:apiVersion/model_registry/:modelRegistryName/model_versions`,
+    { path: { modelRegistryName: 'modelregistry-sample', apiVersion: MODEL_REGISTRY_API_VERSION } },
+    { data: mockModelVersionList({ items: [] }) },
+  );
+  cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+    const { verb, resource } = req.body.spec.resourceAttributes;
+    if (verb === 'create' && resource === 'modelregistries') {
+      // eslint-disable-next-line no-param-reassign
+      req.alias = 'createRegistryAccessReview';
+    }
+  });
 };
 
 describe('AdminHelpAction - admin vs non-admin messaging', () => {
@@ -116,8 +129,10 @@ describe('AdminHelpAction - admin vs non-admin messaging', () => {
       asClusterAdminUser();
       initWithRegistry();
       modelRegistry.visit();
+      cy.wait('@createRegistryAccessReview');
 
       modelRegistry.shouldModelRegistrySelectorExist();
+      modelRegistry.shouldregisteredModelsEmpty();
       modelRegistry.findHelpContentButton().should('be.visible').click();
 
       modelRegistry
@@ -135,8 +150,10 @@ describe('AdminHelpAction - admin vs non-admin messaging', () => {
       asProjectEditUser();
       initWithRegistry();
       modelRegistry.visit();
+      cy.wait('@createRegistryAccessReview');
 
       modelRegistry.shouldModelRegistrySelectorExist();
+      modelRegistry.shouldregisteredModelsEmpty();
       modelRegistry.findHelpContentButton().should('be.visible').click();
 
       modelRegistry
