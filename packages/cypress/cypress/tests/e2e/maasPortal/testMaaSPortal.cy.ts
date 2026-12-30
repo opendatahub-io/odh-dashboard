@@ -13,7 +13,7 @@ import {
   waitForMaaSModelReady,
   setMaaSPortalE2EKubeconfig,
 } from '../../../utils/oc_commands/maas';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { generateTestRunId } from '../../../utils/uuidGenerator';
 import {
   apiKeysPage,
   copyApiKeyModal,
@@ -31,7 +31,7 @@ import {
 import { verifyPortalSubscriptionVisible } from '../../../utils/maasPortalSubscriptions';
 import type { MaaSPortalSetupResult } from '../../../types';
 
-const testSuffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
+const testSuffix = generateTestRunId();
 let projectName: string;
 const modelName = `portal-e2e-model-${testSuffix}`;
 const subscriptionName = `portal-e2e-sub-${testSuffix}`;
@@ -192,7 +192,11 @@ describe('MaaS Portal role access and API-key lifecycle', () => {
       apiKeysPage.findCreateApiKeyButton().click();
       createApiKeyModal.shouldBeOpen();
       createApiKeyModal.findSubscriptionToggle().click();
-      createApiKeyModal.findSubscriptionOption(subscriptionName).should('be.visible').click();
+      createApiKeyModal
+        .findSubscriptionOption(subscriptionName)
+        .scrollIntoView()
+        .should('be.visible')
+        .click();
       createApiKeyModal.findSubscriptionCombobox().should('have.value', subscriptionName);
       createApiKeyModal.findNameInput().type(apiKeyName);
       cy.then(() => {

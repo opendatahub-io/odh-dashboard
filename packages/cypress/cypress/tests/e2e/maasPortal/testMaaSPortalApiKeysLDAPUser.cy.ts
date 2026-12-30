@@ -41,8 +41,8 @@ import {
   deleteOpenShiftProjectBestEffort,
 } from '../../../utils/oc_commands/project';
 import { ensureAdminOcSession } from '../../../utils/oc_commands/baseCommands';
-import { createAndVerifyProject } from '../../../utils/projectChecker';
-import { generateTestUUID } from '../../../utils/uuidGenerator';
+import { createCleanProject } from '../../../utils/projectChecker';
+import { generateTestRunId } from '../../../utils/uuidGenerator';
 import { LDAP_CONTRIBUTOR_USER } from '../../../utils/e2eUsers';
 import { apiKeysPage } from '../../../pages/modelsAsAService';
 import { maasPortalPage } from '../../../pages/maasPortal';
@@ -51,7 +51,7 @@ import {
   revokeMaaSApiKeyAndVerifyRevoked,
 } from '../../../utils/maasApiKeyFlow';
 
-const suffix = `${generateTestUUID()}-${Date.now().toString(36).slice(-5)}`;
+const suffix = generateTestRunId();
 const projectName = `portal-oc-project-${suffix}`;
 const modelName = `portal-oc-model-${suffix}`;
 const subscriptionName = `portal-oc-sub-${suffix}`;
@@ -115,7 +115,7 @@ describe('MaaS Portal API keys with an LDAP OpenShift user', () => {
       }
 
       cy.step('Create a temporary LLMInferenceService for the Portal test');
-      createAndVerifyProject(projectName);
+      createCleanProject(projectName);
       addUserToProject(projectName, LDAP_CONTRIBUTOR_USER.USERNAME, 'admin');
       createLLMInferenceServiceWithMaaSEnabled(
         projectName,

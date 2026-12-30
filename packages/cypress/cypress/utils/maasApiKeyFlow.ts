@@ -120,7 +120,11 @@ export const createMaaSApiKeyAndVerifyInference = (
   apiKeysPage.findCreateApiKeyButton().click();
   createApiKeyModal.shouldBeOpen();
   createApiKeyModal.findSubscriptionToggle().click();
-  createApiKeyModal.findSubscriptionOption(subscriptionName).should('be.visible').click();
+  createApiKeyModal
+    .findSubscriptionOption(subscriptionName)
+    .scrollIntoView()
+    .should('be.visible')
+    .click();
   createApiKeyModal.findSubscriptionCombobox().should('have.value', subscriptionName);
   createApiKeyModal.findNameInput().type(apiKeyName);
   createApiKeyModal.findSubmitButton().should('be.enabled').click();

@@ -163,9 +163,11 @@ describe('An admin can manage MaaS authorization policies and control model acce
       });
 
       cy.step(' View the authorization policy details');
+      authPoliciesPage.filterByTypeahead('policy', policiesName, policiesName);
       let policyRow = authPoliciesPage.getRow(policiesName);
       policyRow.findViewDetailsButton().click();
       viewAuthPolicyPage.findBreadcrumbPoliciesLink().should('be.visible').click();
+      authPoliciesPage.filterByTypeahead('policy', policiesName, policiesName);
       policyRow.findTitleButton().click();
       viewAuthPolicyPage.findTitle().should('contain.text', policiesName);
       viewAuthPolicyPage.findDetailsSection().should('contain.text', policiesName);
