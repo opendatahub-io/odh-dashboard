@@ -725,8 +725,8 @@ describe('MaaS Deployment Wizard', () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.findDeployModelButton().click();
     modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.EXISTING).click();
+    modelServingWizard.findExistingConnectionValue().should('have.value', 'test-s3-secret');
     modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).click();
-    modelServingWizard.findLocationPathInput().type('test-model/');
     modelServingWizard.findNextButton().click();
     modelServingWizard.findModelDeploymentNameInput().type('legacy-gateway-model');
     modelServingWizard.selectDeploymentMethodByKey('llm-inference-service-llmd');
