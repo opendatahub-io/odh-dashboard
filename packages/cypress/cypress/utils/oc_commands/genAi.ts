@@ -423,10 +423,11 @@ export const waitForNemoGuardrailsReady = (
     });
   });
 
-/** Add the MaaS ingress CA alongside the default roots in the test's NeMo workload. */
+/** Add the custom endpoint's CA alongside the default roots in the test's NeMo workload. */
 export const waitForNemoGuardrailsWithCA = (
   namespace: string,
   caConfigMapName: string,
+  caConfigMapKey: string,
 ): Cypress.Chainable<NemoGuardrailsService> => {
   if (!isDNSLabel(namespace) || !isDNSLabel(caConfigMapName)) {
     throw new Error('NeMo CA namespace and ConfigMap name must be DNS labels');
@@ -439,7 +440,7 @@ export const waitForNemoGuardrailsWithCA = (
         'nemoguardrails',
         JSON.stringify({
           spec: {
-            caBundleConfig: { configMapName: caConfigMapName, configMapKeys: ['ca-bundle.crt'] },
+            caBundleConfig: { configMapName: caConfigMapName, configMapKeys: [caConfigMapKey] },
           },
         }),
         namespace,
@@ -507,15 +508,16 @@ export const createGenAiPromptViaAPI = (
  * @param name - Prompt name to delete.
  */
 export const deleteGenAiPromptViaAPI = (namespace: string, name: string): void => {
+  const requestTimeoutMs = 10000;
   const url = `/gen-ai/api/v1/mlflow/prompts/${encodeURIComponent(
     name,
   )}?namespace=${encodeURIComponent(namespace)}`;
   cy.window({ log: false })
-    .then(async (win) => {
+    .then({ timeout: requestTimeoutMs + 5000 }, async (win) => {
       try {
         const response = await win.fetch(url, {
           method: 'DELETE',
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(requestTimeoutMs),
         });
         return response.status;
       } catch {

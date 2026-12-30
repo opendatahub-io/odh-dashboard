@@ -6,6 +6,8 @@ import {
 } from '../../../utils/oc_commands/project';
 import { waitForOGXServerReady } from '../../../utils/oc_commands/ogxServer';
 import {
+  applyOpenShiftYaml,
+  pollUntilSuccess,
   startPortForward,
   stopPortForward,
   waitForResource,
@@ -29,11 +31,10 @@ import {
 } from '../../../utils/oc_commands/mlflow';
 import { retryableBefore } from '../../../utils/retryableHooks';
 import { generateTestUUID } from '../../../utils/uuidGenerator';
-import type { CustomEndpointTestData, SharedE2EModel } from '../../../types';
+import type { CustomEndpointTestData } from '../../../types';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { genAiPlayground } from '../../../pages/genAiPlayground';
-import { issueMaaSTestKey, revokeMaaSTestKey } from '../../../utils/maasApiKeyFlow';
-import { prepareSharedModelCustomEndpoint } from '../../../utils/oc_commands/maas';
+import { replacePlaceholdersInYaml } from '../../../utils/yaml_files';
 
 const NEMO_GUARDRAILS_LOCAL_PORT = Number(Cypress.env('CY_NEMO_GUARDRAILS_LOCAL_PORT') ?? 9443);
 
@@ -52,34 +53,20 @@ const SHARED_STATE_SUITE_CONFIG = {
 
 describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUITE_CONFIG, () => {
   let testData: Omit<CustomEndpointTestData, 'modelId' | 'endpointUrl'>;
-  let modelId: string;
-  let endpointUrl: string;
-  let trustedEndpointHost: string;
-  let gatewayCaConfigMap: string;
-  let endpointApiKey: string;
-  let sharedModelKeyId: string | undefined;
   let externalProvidersBaseline: boolean | undefined;
   let projectCleanupRequired = false;
   let portForwardHandle: PortForwardHandle | null = null;
   let nemoPortForwardHandle: PortForwardHandle | null = null;
   const createdPrompts: string[] = [];
   const projectName = `custom-ep-e2e-${generateTestUUID()}`;
+  const modelId = 'cypress-rag-model';
+  const endpointName = 'genai-custom-endpoint';
+  const endpointUrl = `https://${endpointName}.${projectName}.svc:8443/v1`;
+  const endpointApiKey = crypto.randomUUID();
+  const serviceCaConfigMap = 'genai-custom-endpoint-service-ca';
+  const serviceCaKey = 'service-ca.crt';
 
   retryableBefore(() => {
-    const sharedModel = Cypress.env('SHARED_E2E_MODEL') as Partial<SharedE2EModel> | undefined;
-    if (
-      !sharedModel?.namespace ||
-      !sharedModel.name ||
-      !sharedModel.modelId ||
-      !sharedModel.maas?.subscriptionName
-    ) {
-      throw new Error(
-        'This spec requires the shared Qwen model. Set SHARED_E2E_MODEL_FIXTURE to qwen35-08b and run shared-e2e-model setup before Cypress.',
-      );
-    }
-    const { namespace, name, maas } = sharedModel;
-    modelId = sharedModel.modelId;
-
     cy.fixture('e2e/genAi/testGenAiSettingsSanity.yaml', 'utf8').then((yamlContent: string) => {
       testData = yaml.load(yamlContent) as typeof testData;
 
@@ -97,6 +84,24 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       });
       waitForUserProjectAccess(projectName, HTPASSWD_CLUSTER_ADMIN_USER.USERNAME);
 
+      cy.step('Deploy the custom endpoint fixture in the test project');
+      cy.fixture('resources/genAi/custom-endpoint-rag.yaml', 'utf8').then((manifest: string) =>
+        applyOpenShiftYaml(
+          replacePlaceholdersInYaml(manifest, {
+            MODEL_ID: modelId,
+            ENDPOINT_API_KEY: endpointApiKey,
+          }),
+          projectName,
+        ),
+      );
+      cy.exec(`oc rollout status deployment/${endpointName} -n ${projectName} --timeout=120s`, {
+        timeout: 135000,
+      });
+      pollUntilSuccess(
+        `oc get configmap ${serviceCaConfigMap} -n ${projectName} -o json | jq -e '(.data["${serviceCaKey}"] // "") | contains("-----BEGIN CERTIFICATE-----")'`,
+        'OpenShift service CA to be published',
+      );
+
       cy.step('Enable MLflow backend (tracking server only — no MF remote check)');
       enableMlflowBackend();
 
@@ -105,17 +110,6 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
         '/?devFeatureFlags=aiAssetCustomEndpoints=true,guardrails=true,modelAsService=false',
         HTPASSWD_CLUSTER_ADMIN_USER,
       );
-
-      cy.step('Configure the shared Qwen model as an OpenAI-compatible custom endpoint');
-      prepareSharedModelCustomEndpoint(projectName, namespace, name).then((endpoint) => {
-        endpointUrl = endpoint.endpointUrl;
-        trustedEndpointHost = endpoint.gatewayHost;
-        gatewayCaConfigMap = endpoint.caConfigMapName;
-        return issueMaaSTestKey(projectName, maas.subscriptionName).then(({ id, key }) => {
-          sharedModelKeyId = id;
-          endpointApiKey = key;
-        });
-      });
 
       cy.step('Force backend to refresh config from cluster');
       forceDashboardConfigRefresh();
@@ -168,10 +162,6 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
     if (projectCleanupRequired) {
       deleteOpenShiftProject(projectName, { wait: false, ignoreNotFound: true });
     }
-    if (sharedModelKeyId) {
-      cy.step('Revoke the shared model test key');
-      revokeMaaSTestKey(sharedModelKeyId).should('be.oneOf', [200, 404]);
-    }
   });
 
   it(
@@ -202,13 +192,6 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       genAiPlayground.findDisplayNameInput().clear().type(testData.displayName);
 
       cy.step('Fill in Endpoint URL');
-      const endpoint = new URL(endpointUrl);
-      expect(endpoint.protocol).to.equal('https:');
-      expect(endpoint.host, 'custom endpoint host').to.equal(trustedEndpointHost);
-      expect(
-        Boolean(endpoint.username || endpoint.password),
-        'endpoint contains credentials',
-      ).to.equal(false);
       genAiPlayground.findEndpointUrlInput().clear().type(endpointUrl);
 
       cy.step('Fill in API key');
@@ -248,10 +231,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       cy.step('Wait for OGX Server to be ready');
       waitForOGXServerReady(projectName);
 
-      cy.step('Wait for NemoGuardrails with the trusted MaaS gateway CA');
+      cy.step('Wait for NemoGuardrails with the OpenShift service CA');
       // Local port must match the BFF's NEMO_GUARDRAILS_URL. Override the default 9443
       // with CY_NEMO_GUARDRAILS_LOCAL_PORT when the local BFF uses another port.
-      waitForNemoGuardrailsWithCA(projectName, gatewayCaConfigMap).then(
+      waitForNemoGuardrailsWithCA(projectName, serviceCaConfigMap, serviceCaKey).then(
         ({ namespace, name, port }) => {
           cy.step('Start port-forward for the published NeMo Guardrails Service');
           startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then(
