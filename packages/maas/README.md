@@ -49,7 +49,7 @@ Define these in a `.env.local` file in the `packages/maas/` directory.
 - `PLATFORM` — used only by `docker-buildx*`
 - `DEPLOYMENT_MODE` / `STYLE_THEME` — hardcoded per build target (not read from `.env.local`)
 
-**Runtime variables** (`MAAS_API_URL`, `MAAS_API_INTERNAL_URL`, `MAAS_API_NAMESPACE`) configure BFF behavior when running against a cluster; they do not affect image build or push.
+**Runtime variables** (`MAAS_API_URL`, `MAAS_API_INTERNAL_URL`, `MAAS_API_NAMESPACE`, `AITENANT_NAMESPACE`) configure BFF behavior when running against a cluster; they do not affect image build or push.
 
 ### `CONTAINER_TOOL`
 
@@ -108,6 +108,12 @@ Define these in a `.env.local` file in the `packages/maas/` directory.
 - **Description**: Namespace of the internal `maas-api` Service when `MAAS_API_INTERNAL_URL` is not set. Overrides DSC-based auto-detection.
 - **Default**: _(none)_ — auto-resolved from DSC `status.release.name`, then `redhat-ai-gateway-infra` as fallback.
 - **Example**: `MAAS_API_NAMESPACE=redhat-ai-gateway-infra`
+
+### `AITENANT_NAMESPACE`
+
+- **Description**: Namespace of the `AITenant` resources. Must match the setting of the MaaS controller.
+- **Default**: `ai-tenants`
+- **Example**: `AITENANT_NAMESPACE=ai-tenants`
 
 ### Example `.env.local`
 
