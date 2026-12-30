@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -304,6 +305,70 @@ func TestBrandSettingsEmptySaveWithNothingStored(t *testing.T) {
 	}
 }
 
+// A save with every field empty over a missing or already empty ConfigMap writes nothing, so no
+// create or update refuses it when the stored brand changes while its body is read: the precondition
+// is checked again after the form. It answers 409, the other write stands, and this core-bff still
+// serves the brand the other save stored.
+func TestBrandSettingsEmptySaveRacingWrite(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		stored               *corev1.ConfigMap
+		ifMatch, ifNoneMatch string
+		other                func(*testing.T, *App) *httptest.ResponseRecorder
+	}{
+		{"a missing ConfigMap", nil, "", "*", func(t *testing.T, app *App) *httptest.ResponseRecorder {
+			return saveToMissing(t, app, text("productName", "Racer"))
+		}},
+		{"an empty ConfigMap", emptyCM("7"), "7", "", func(t *testing.T, app *App) *httptest.ResponseRecorder {
+			return save(t, app, "7", text("productName", "Racer"))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, logs := writeApp(t, tc.stored)
+			body, contentType := saveForm(t, text("productName", ""))
+			rr := serveWrite(app, brandWrite{method: http.MethodPut, ifMatch: tc.ifMatch, ifNoneMatch: tc.ifNoneMatch, contentType: contentType,
+				body: &racingBody{Reader: bytes.NewReader(body), race: func() {
+					other := tc.other(t, app)
+					require.Equal(t, http.StatusOK, other.Code, other.Body.String())
+				}}})
+			require.Equal(t, http.StatusConflict, rr.Code, rr.Body.String())
+			_, message := errorBody(t, rr)
+			assert.Equal(t, brandMsgChanged, message)
+			stored, err := src.Get(context.Background())
+			require.NoError(t, err)
+			require.NotNil(t, stored)
+			assert.Equal(t, "Racer", stored.Data[branding.KeyProductName], "the other save stands")
+			served := app.brand.current()
+			assert.Equal(t, stored.ResourceVersion, served.version)
+			require.NotNil(t, served.brand, "this core-bff serves the other save's brand")
+			assert.Equal(t, "Racer", served.brand.Name)
+			assert.Equal(t, int32(1), src.updates.Load(), "only the other save writes")
+			assert.Equal(t, 1, changeLogLines(logs.String()), "only the other save is logged")
+		})
+	}
+
+	t.Run("an empty ConfigMap deleted in between", func(t *testing.T) {
+		app, src, logs := writeApp(t, emptyCM("7"))
+		body, contentType := saveForm(t, text("productName", ""))
+		rr := serveWrite(app, brandWrite{method: http.MethodPut, ifMatch: "7", contentType: contentType,
+			body: &racingBody{Reader: bytes.NewReader(body), race: func() { src.set(nil) }}})
+		assertRefused(t, rr, src, logs, 409, brandMsgChanged, "deleted in between")
+		assert.Equal(t, int32(0), src.creates.Load(), "nothing is created")
+	})
+}
+
+// racingBody runs race once, when the handler starts to read the request's body.
+type racingBody struct {
+	io.Reader
+	race func()
+	once sync.Once
+}
+
+func (b *racingBody) Read(p []byte) (int, error) {
+	b.once.Do(b.race)
+	return b.Reader.Read(p)
+}
+
 // Two saves in a row, each with the version the last one returned, both succeed.
 func TestBrandSettingsTwoSavesInARow(t *testing.T) {
 	app, src, _ := writeApp(t, brandCM("7"))
@@ -520,6 +585,8 @@ func TestBrandSettingsSaveNotMultipart(t *testing.T) {
 		"cut in a part's headers":     {contentType: contentType, body: bytes.NewReader(body[:headers+30])},
 		"cut before the second part":  {contentType: contentType, body: bytes.NewReader(body[:second])},
 		"cut in the closing boundary": {contentType: contentType, body: bytes.NewReader(body[:len(body)-4])},
+		"bare LF lines, none at the end": {contentType: contentType,
+			body: bytes.NewReader(bytes.TrimSuffix(bytes.ReplaceAll(body, []byte("\r\n"), []byte("\n")), []byte("\n")))},
 	} {
 		t.Run(name, func(t *testing.T) {
 			app, src, logs := writeApp(t, brandCM("7"))
@@ -529,8 +596,8 @@ func TestBrandSettingsSaveNotMultipart(t *testing.T) {
 	}
 }
 
-// A form ends at its closing boundary, with or without a line break after it; a closed form with no
-// parts is a save with every field left out.
+// A form ends at its closing boundary, with or without a line break after it (a form with bare LF
+// lines needs one); a closed form with no parts is a save with every field left out.
 func TestBrandSettingsSaveClosedForm(t *testing.T) {
 	named, namedType := saveForm(t, text("productName", "A"))
 	noParts, noPartsType := saveForm(t)
@@ -541,6 +608,7 @@ func TestBrandSettingsSaveClosedForm(t *testing.T) {
 	}{
 		{"a line break at the end", namedType, named, map[string]string{branding.KeyProductName: "A"}},
 		{"no line break at the end", namedType, bytes.TrimSuffix(named, []byte("\r\n")), map[string]string{branding.KeyProductName: "A"}},
+		{"bare LF lines and a line break at the end", namedType, bytes.ReplaceAll(named, []byte("\r\n"), []byte("\n")), map[string]string{branding.KeyProductName: "A"}},
 		{"no parts", noPartsType, noParts, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -855,6 +923,33 @@ func TestBrandSettingsResetOnAMissingConfigMap(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, stored)
 	assert.Equal(t, 0, changeLogLines(logs.String()))
+}
+
+// A reset with nothing stored writes and logs nothing, and this core-bff serves the default look
+// at once, also when it still served a brand that another writer cleared or deleted since its last
+// read.
+func TestBrandSettingsResetWithNothingStored(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored *corev1.ConfigMap
+		wr     brandWrite
+	}{
+		{"a missing ConfigMap", nil, brandWrite{method: http.MethodDelete, ifNoneMatch: "*"}},
+		{"an empty ConfigMap", emptyCM("8"), brandWrite{method: http.MethodDelete, ifMatch: "8"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, src, logs := writeApp(t, brandCM("7"))
+			require.NotNil(t, app.brand.current().brand)
+			src.set(tc.stored)
+			rr := serveWrite(app, tc.wr)
+			require.Equal(t, http.StatusNoContent, rr.Code, rr.Body.String())
+			assert.Nil(t, app.brand.current().brand, "the default look")
+			assert.Equal(t, brandSettingsFrom(tc.stored).ResourceVersion, app.brand.current().version)
+			assert.Equal(t, int32(0), src.creates.Load(), "nothing is created")
+			assert.Equal(t, int32(0), src.updates.Load(), "nothing is written")
+			assert.Equal(t, 0, changeLogLines(logs.String()))
+		})
+	}
 }
 
 // Non-admins are refused by the admin check before anything is read or written; a refused

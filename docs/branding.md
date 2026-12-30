@@ -86,9 +86,10 @@ The checks run in this order:
   is no brand: the default look, status None.
 - A name is blank when it holds only whitespace and invisible characters that names may hold, such as a
   zero width joiner. It counts as not set, so it never becomes a page title. Invisible characters that
-  names may not hold, such as a zero width space, are refused ([Text Settings](#text-settings)). A
-  character that only looks empty, such as the blank Braille pattern U+2800, counts as text. A blank About
-  text is one of only whitespace.
+  names may not hold, such as a zero width space, are refused ([Text Settings](#text-settings)). Nothing
+  more is promised about how a title looks: a character that only looks empty, such as the blank Braille
+  pattern U+2800, counts as text, so a name of only such characters is accepted and becomes the title and
+  `appName`. A blank About text is one of only whitespace.
 - Names are trimmed, and the About text gets CRLF→LF and its trailing whitespace trimmed. The stored
   values are the normalised ones.
 - The brand rules set no total-size limit and no count limit other than the six slots. Kubernetes still

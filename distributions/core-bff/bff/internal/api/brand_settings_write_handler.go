@@ -84,7 +84,9 @@ func refuseBrand(status int, message string) *brandRefusal {
 // the default look. This core-bff then reads
 // the saved version, so it serves it at once, and the change is logged. A save that leaves no value
 // and no file stores an empty brand, as a reset does; when the ConfigMap is missing or already
-// empty there is nothing to write, so nothing is reviewed, created, written or logged.
+// empty there is nothing to write, so nothing is reviewed, created, written or logged; the
+// precondition is checked again after the form instead (409 when the stored brand changed while the
+// body was read).
 func (app *App) PutBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBrandRequestBytes)
 	cm, ok := app.brandForWrite(w, r)
@@ -109,12 +111,14 @@ func (app *App) PutBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 		app.brandRefused(w, r, err)
 		return
 	}
-	saved := cm
+	var saved *corev1.ConfigMap
 	if len(data) == 0 && len(binaryData) == 0 && storesNoBrand(cm) {
-		// As in the settings GET, this core-bff reads the version it answers for, so the state is current.
-		ctx, cancel := app.brandReadContext(r)
-		defer cancel()
-		app.brand.readUnlessCurrent(ctx, brandSettingsFrom(cm).ResourceVersion)
+		// No create or update follows that would refuse a change made while the body was read, so the
+		// precondition is checked again.
+		if saved, ok = app.brandForWrite(w, r); !ok {
+			return
+		}
+		app.readBrandVersion(r, saved)
 	} else if saved, ok = app.writeBrand(w, r, cm, data, binaryData, brandActionSave); !ok {
 		return
 	}
@@ -129,13 +133,15 @@ func (app *App) PutBrandSettingsHandler(w http.ResponseWriter, r *http.Request, 
 // binaryData of the brand ConfigMap with the caller's token and keeps the object. The checks run
 // as for a save; the precondition is checked before the "already empty" case, which writes and
 // logs nothing. A missing ConfigMap with If-None-Match: * is the default brand already: 204, and
-// nothing is created.
+// nothing is created. In every case this core-bff then reads the stored version, so it serves the
+// default look at once.
 func (app *App) DeleteBrandSettingsHandler(w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	cm, ok := app.brandForWrite(w, r)
 	if !ok {
 		return
 	}
 	if storesNoBrand(cm) {
+		app.readBrandVersion(r, cm)
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -149,6 +155,14 @@ func (app *App) DeleteBrandSettingsHandler(w http.ResponseWriter, r *http.Reques
 // the brand has nothing to write.
 func storesNoBrand(cm *corev1.ConfigMap) bool {
 	return cm == nil || (len(cm.Data) == 0 && len(cm.BinaryData) == 0)
+}
+
+// readBrandVersion makes this core-bff read the version of cm (nil when missing) unless it already
+// has, for a save or reset with nothing to write: it then serves the state it answers for.
+func (app *App) readBrandVersion(r *http.Request, cm *corev1.ConfigMap) {
+	ctx, cancel := app.brandReadContext(r)
+	defer cancel()
+	app.brand.readUnlessCurrent(ctx, brandSettingsFrom(cm).ResourceVersion)
 }
 
 // brandForWrite reads the brand ConfigMap with the service account and checks the request's one

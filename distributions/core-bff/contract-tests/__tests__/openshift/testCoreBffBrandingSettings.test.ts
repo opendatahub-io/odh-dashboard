@@ -93,6 +93,14 @@ const brandedPage = async (client: ContractApiClient, prefix: string): Promise<u
   return response.data;
 };
 
+// resetStore clears the brand under path and returns the version of the empty ConfigMap, so a test
+// does not depend on what the tests before it stored.
+const resetStore = async (client: ContractApiClient, path: string): Promise<string> => {
+  const loaded = expectSuccess(await client.get(path)).response.data as BrandSettings;
+  expectSuccess(await reset(client, path, loaded.resourceVersion));
+  return (expectSuccess(await client.get(path)).response.data as BrandSettings).resourceVersion;
+};
+
 const errorMessage = (data: unknown): string =>
   (data as { error: { message: string } }).error.message;
 
@@ -520,10 +528,9 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
   });
 
   it('should save a brand with only a logo, which both UIs serve under their own title', async () => {
-    const loaded = expectSuccess(await fixtureClient.get(`/store${settingsPath}`)).response
-      .data as BrandSettings;
+    const version = await resetStore(fixtureClient, `/store${settingsPath}`);
     const result = expectSuccess(
-      await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
+      await save(fixtureClient, `/store${settingsPath}`, version, [
         { name: 'productName', value: '' },
         { name: 'portalName', value: ' ' },
         { name: 'aboutText', value: '' },
@@ -571,14 +578,17 @@ describe('Core BFF Branding settings - stores the mock cannot have', () => {
   });
 
   it('should store an empty brand when a save clears the last value', async () => {
-    const loaded = expectSuccess(await fixtureClient.get(`/store${settingsPath}`)).response
-      .data as BrandSettings;
-    const slots = Object.keys(loaded.files);
-    expect(slots).not.toHaveLength(0);
+    const version = await resetStore(fixtureClient, `/store${settingsPath}`);
+    const loaded = expectSuccess(
+      await save(fixtureClient, `/store${settingsPath}`, version, [
+        { name: 'productName', value: 'Other AI' },
+        { name: 'logoLight', value: png, fileName: 'light.png' },
+      ]),
+    ).response.data as BrandSettings;
     const result = expectSuccess(
       await save(fixtureClient, `/store${settingsPath}`, loaded.resourceVersion, [
         { name: 'productName', value: '' },
-        ...slots.map((slot) => ({ name: 'remove', value: slot })),
+        { name: 'remove', value: 'logoLight' },
       ]),
     );
     expect(result).toMatchContract(apiSchema, {
