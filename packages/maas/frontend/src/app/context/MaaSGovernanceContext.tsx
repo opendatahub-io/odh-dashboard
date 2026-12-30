@@ -23,6 +23,7 @@ import { SYSTEM_AUTHENTICATED_GROUP } from '~/app/types/subscriptions';
 
 type MaaSGovernanceContextType = {
   tenants: MaaSTenant[];
+  tenantsError: Error | undefined;
   selectedTenant: MaaSTenant | undefined;
   setSelectedTenant: (name: string) => void;
   tenantRequestOptions: (opts: APIOptions) => APIOptions;
@@ -55,6 +56,7 @@ const emptyTenants: MaaSTenant[] = [];
 
 export const MaaSGovernanceContext = React.createContext<MaaSGovernanceContextType>({
   tenants: emptyTenants,
+  tenantsError: undefined,
   selectedTenant: undefined,
   setSelectedTenant: () => undefined,
   tenantRequestOptions: (opts) => opts,
@@ -98,6 +100,7 @@ type MaaSGovernanceProviderProps = {
 
 type MaaSGovernanceDataProviderProps = MaaSGovernanceProviderProps & {
   tenants: MaaSTenant[];
+  tenantsError: Error | undefined;
   selectedTenant: MaaSTenant | undefined;
   setSelectedTenant: (name: string) => void;
 };
@@ -107,6 +110,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
   subscriptionsEndpoint = 'all-subscriptions',
   subscriptionsOnly = false,
   tenants,
+  tenantsError,
   selectedTenant,
   setSelectedTenant,
 }) => {
@@ -194,6 +198,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
   const value = React.useMemo(
     () => ({
       tenants,
+      tenantsError,
       selectedTenant,
       setSelectedTenant,
       tenantRequestOptions,
@@ -219,6 +224,7 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
     }),
     [
       tenants,
+      tenantsError,
       selectedTenant,
       setSelectedTenant,
       tenantRequestOptions,
@@ -252,48 +258,31 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
   // Until then, maasMultiTenancy is not registered and useIsAreaAvailable returns false.
   const multiTenancyEnabled = useIsAreaAvailable('maasMultiTenancy').status;
   const enabled = !props.subscriptionsOnly && !isMaaSPortalHost() && multiTenancyEnabled;
-  const [tenants, setTenants] = React.useState<MaaSTenant[] | undefined>();
   const [selectedTenantName, setSelectedTenantName] = React.useState<string>();
-
-  React.useEffect(() => {
-    if (!enabled) {
-      return;
-    }
-    let cancelled = false;
-    listTenants()({})
-      .then((result) => {
-        if (!cancelled) {
-          setTenants(result);
-          setSelectedTenantName(
-            result.length > 0
-              ? (result.find((tenant) => tenant.default) ?? result[0]).name
-              : undefined,
-          );
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setTenants([]);
-          setSelectedTenantName(undefined);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled]);
+  const tenantsCallback = React.useCallback<FetchStateCallbackPromise<MaaSTenant[]>>(
+    (opts: APIOptions) => (enabled ? listTenants()(opts) : Promise.resolve(emptyTenants)),
+    [enabled],
+  );
+  const [tenants, tenantsLoaded, tenantsError] = useFetchState(tenantsCallback, emptyTenants, {
+    initialPromisePurity: true,
+  });
 
   const availableTenants = enabled ? tenants : emptyTenants;
-  const selectedTenant = availableTenants?.find((tenant) => tenant.name === selectedTenantName);
+  const selectedTenant = availableTenants.length
+    ? (availableTenants.find((tenant) => tenant.name === selectedTenantName) ??
+      availableTenants.find((tenant) => tenant.default) ??
+      availableTenants[0])
+    : undefined;
   const setSelectedTenant = React.useCallback(
     (name: string) => {
-      if (availableTenants?.some((tenant) => tenant.name === name)) {
+      if (availableTenants.some((tenant) => tenant.name === name)) {
         setSelectedTenantName(name);
       }
     },
     [availableTenants],
   );
 
-  if (!availableTenants) {
+  if (enabled && !tenantsLoaded && !tenantsError) {
     return (
       <Bullseye>
         <Spinner />
@@ -306,6 +295,7 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
       key={selectedTenant?.name ?? ''}
       {...props}
       tenants={availableTenants}
+      tenantsError={enabled ? tenantsError : undefined}
       selectedTenant={selectedTenant}
       setSelectedTenant={setSelectedTenant}
     />

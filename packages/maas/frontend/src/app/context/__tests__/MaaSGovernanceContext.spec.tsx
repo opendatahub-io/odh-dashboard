@@ -223,11 +223,35 @@ describe('MaaSGovernanceProvider', () => {
 
       const { result: hook } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
       await waitFor(() => expect(hook.current.loaded).toBe(true));
+      expect(hook.current.tenants).toEqual([]);
+      if (result === null) {
+        expect(hook.current.tenantsError?.message).toBe('unavailable');
+      } else {
+        expect(hook.current.tenantsError).toBeUndefined();
+      }
       expect(hook.current.selectedTenant).toBeUndefined();
       expect(subscriptionsFetch).toHaveBeenCalled();
       expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
     },
   );
+
+  it('should wait for a failed tenant request before loading data without a header', async () => {
+    let rejectTenants: (error: Error) => void = () => undefined;
+    const pendingTenants = new Promise<MaaSTenant[]>((_, reject) => {
+      rejectTenants = reject;
+    });
+    jest.mocked(listTenants).mockReturnValue(jest.fn().mockReturnValue(pendingTenants));
+    const subscriptionsFetch = jest.fn().mockResolvedValue([]);
+    jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
+
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    expect(subscriptionsFetch).not.toHaveBeenCalled();
+
+    await act(async () => rejectTenants(new Error('unavailable')));
+    await waitFor(() => expect(result.current.loaded).toBe(true));
+    expect(result.current.tenantsError?.message).toBe('unavailable');
+    expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
+  });
 
   it('should skip tenant discovery on the Portal subscriptions-only path', async () => {
     const wrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
