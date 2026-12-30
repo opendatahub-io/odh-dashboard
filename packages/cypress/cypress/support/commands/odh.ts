@@ -109,6 +109,7 @@ import type {
   MaaSAuthPolicy,
   MaaSModelRefSummary,
 } from '@odh-dashboard/maas/types/subscriptions';
+import type { ServiceTemplate } from '@odh-dashboard/maas/types/service-templates';
 import type { MaaSModelRef } from '@odh-dashboard/maas/types/maas-model';
 import type { PolicyInfoResponse } from '@odh-dashboard/maas/types/auth-policies';
 import type {
@@ -1207,6 +1208,10 @@ declare global {
           type: 'DELETE /maas/api/v1/externalmodel/:namespace/:name',
           options: { path: { namespace: string; name: string } },
           response: OdhResponse<{ data: null }>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /maas/api/v1/service-templates',
+          response: OdhResponse<{ data: ServiceTemplate[] }>,
         ) => Cypress.Chainable<null>) &
         ((
           type: 'GET /maas/api/v1/all-subscriptions',
