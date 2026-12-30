@@ -86,6 +86,35 @@ pnpm run type-check
 
 **[Architecture Decision Records](docs/adr/)** preserve the reasoning behind architectural choices. Use the [ADR template](docs/adr/template.md) and [writing workflow](.claude/skills/writing-adrs/SKILL.md) for new decisions.
 
+## GitHub Interaction Policy
+
+**CRITICAL: Never reply to, or resolve, review threads for other humans on GitHub.**
+
+- Do NOT post review replies, thread replies, or issue/PR comments that appear as coming from you to another human reviewer.
+- Do NOT resolve review threads or dismiss reviews on behalf of a human.
+- Instead, tell the user what you advise them to do and present a draft reply for their approval.
+
+Example workflow:
+1. Analyze the review comment/thread.
+2. Present to the user: your assessment + a draft reply (and whether you recommend resolving).
+3. Wait for the user to post it themselves or explicitly approve you to post it.
+
+This keeps human-to-human communication intentional and auditable.
+
+```mermaid
+flowchart TD
+    A[Review comment from human] --> B{Agent analyzes}
+    B --> C[Draft reply + recommendation]
+    C --> D[Present to user for approval]
+    D --> E{User approves?}
+    E -- Yes --> F[User posts or explicitly authorizes agent to post]
+    E -- No --> G[Revise draft per feedback]
+    G --> D
+    F --> H{Recommend resolve?}
+    H -- Yes --> I[Advise user to resolve thread]
+    H -- No --> J[Leave thread open]
+```
+
 ## Package-Specific Guidelines
 
 Some packages have their own AGENTS.md with package-specific guidance. Check the package directory for its own AGENTS.md file.
