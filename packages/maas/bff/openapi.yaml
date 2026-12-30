@@ -2918,7 +2918,7 @@ components:
                   code: tenant_header_invalid
                   message: The x-maas-tenant header must contain one valid tenant identifier
     GovernanceForbidden:
-      description: Kubernetes does not allow the caller to do this in the namespace of the subscriptions and policies
+      description: Kubernetes does not allow the caller to do this
       content:
         application/json:
           schema:

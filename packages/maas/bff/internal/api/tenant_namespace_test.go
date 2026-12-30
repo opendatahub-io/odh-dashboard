@@ -318,6 +318,32 @@ func TestGovernanceRoutesKeepKubernetesForbidden(t *testing.T) {
 	}
 }
 
+// When the policy of a new subscription is refused, the BFF deletes the subscription again. In another
+// namespace that delete would remove a subscription of a different tenant.
+func TestFailedCreateCleansUpInTheNamespaceOfTheTenant(t *testing.T) {
+	env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, testAITenant(testTenantNamespace))
+	env.caller.PrependReactor("create", "maasauthpolicies", func(action k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, k8sErrors.NewForbidden(action.GetResource().GroupResource(), "", errors.New("not allowed"))
+	})
+	route := governanceTestRoute{method: http.MethodPost, url: constants.SubscriptionCreatePath,
+		body: `{"data":{"name":"created","createAuthPolicy":true,"owner":{"groups":[{"name":"users"}]},"modelRefs":[{"name":"model","namespace":"models","unlimited":true}]}}`}
+
+	assertErrorCode(t, env.do(route, testTenantName), http.StatusForbidden, "403")
+
+	var deleted []string
+	for _, action := range env.caller.Actions() {
+		if deletion, ok := action.(k8stesting.DeleteAction); ok {
+			deleted = append(deleted, action.GetResource().Resource+" "+action.GetNamespace()+"/"+deletion.GetName())
+		}
+	}
+	if want := []string{"maassubscriptions " + testTenantNamespace + "/created"}; !slices.Equal(deleted, want) {
+		t.Fatalf("deleted = %q, want %q", deleted, want)
+	}
+	if got := env.governanceNamespaces(); !slices.Equal(got, []string{testTenantNamespace}) {
+		t.Fatalf("namespaces = %q, want only %q", got, testTenantNamespace)
+	}
+}
+
 func TestAdminSubscriptionsNamespace(t *testing.T) {
 	route := governanceTestRoute{method: http.MethodGet, url: constants.AdminSubscriptionListPath}
 	gateway := models.GatewayMetadata{ExternalURL: "https://research.example.com"}
