@@ -14,7 +14,10 @@ data:
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
     MODEL_ID = os.environ["MODEL_ID"]
-    AUTHORIZATION = "Bearer " + os.environ["ENDPOINT_API_KEY"]
+    ENDPOINT_API_KEY = os.environ["ENDPOINT_API_KEY"]
+    if not ENDPOINT_API_KEY.strip():
+        raise ValueError("ENDPOINT_API_KEY must be nonempty")
+    AUTHORIZATION = "Bearer " + ENDPOINT_API_KEY
     FILE_SEARCH_CALL_ID = "call_cypress_file_search"
 
 

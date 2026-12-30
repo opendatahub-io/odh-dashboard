@@ -372,6 +372,82 @@ const NEMO_GUARDRAILS_MAX_ATTEMPTS = 360;
 const NEMO_GUARDRAILS_POLL_INTERVAL_MS = 5000;
 const isDNSLabel = (value: string): boolean => /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(value);
 
+export type CustomEndpointRagFixture = {
+  url: string;
+  caConfigMapName: string;
+  caConfigMapKey: string;
+};
+
+/**
+ * Deploy the custom endpoint fixture and return the URL and CA used by the test.
+ * A local BFF reaches it through an OpenShift Route. The local BFF's
+ * GATEWAY_DOMAIN setting also makes the BFF publish the router CA for OGX and NeMo.
+ */
+export const deployCustomEndpointRagFixture = (
+  namespace: string,
+  modelId: string,
+  apiKey: string,
+  useRoute: boolean,
+): Cypress.Chainable<CustomEndpointRagFixture> => {
+  if (!isDNSLabel(namespace)) {
+    throw new Error('Custom endpoint namespace must be a DNS label');
+  }
+
+  const name = 'genai-custom-endpoint';
+  const caConfigMapName = 'genai-custom-endpoint-service-ca';
+  const caConfigMapKey = 'service-ca.crt';
+  return cy
+    .fixture('resources/genAi/custom-endpoint-rag.yaml', 'utf8')
+    .then((manifest: string) =>
+      applyOpenShiftYaml(
+        replacePlaceholdersInYaml(manifest, { MODEL_ID: modelId, ENDPOINT_API_KEY: apiKey }),
+        namespace,
+      ),
+    )
+    .then(() =>
+      cy.exec(`oc rollout status deployment/${name} -n ${namespace} --timeout=120s`, {
+        timeout: 135000,
+      }),
+    )
+    .then(() =>
+      pollUntilSuccess(
+        `oc get configmap ${caConfigMapName} -n ${namespace} -o json | jq -e '(.data["${caConfigMapKey}"] // "") | contains("-----BEGIN CERTIFICATE-----")'`,
+        'OpenShift service CA to be published',
+      ),
+    )
+    .then((): Cypress.Chainable<CustomEndpointRagFixture> => {
+      if (!useRoute) {
+        return cy.wrap(
+          { url: `https://${name}.${namespace}.svc:8443/v1`, caConfigMapName, caConfigMapKey },
+          { log: false },
+        );
+      }
+
+      const route = {
+        apiVersion: 'route.openshift.io/v1',
+        kind: 'Route',
+        metadata: { name },
+        spec: {
+          to: { kind: 'Service', name },
+          port: { targetPort: 'https' },
+          tls: { termination: 'reencrypt' },
+        },
+      };
+      return applyOpenShiftYaml(JSON.stringify(route), namespace)
+        .then(() =>
+          pollUntilSuccess(
+            `oc get route/${name} -n ${namespace} -o json | jq -er 'first(.status.ingress[]? | select(any(.conditions[]?; .type == "Admitted" and .status == "True")) | .host | select(type == "string" and length > 0))'`,
+            'custom endpoint Route to be admitted',
+          ),
+        )
+        .then(({ stdout }) => ({
+          url: `https://${stdout.trim()}/v1`,
+          caConfigMapName: 'ogx-router-ca-bundle',
+          caConfigMapKey: 'ca-bundle.crt',
+        }));
+    });
+};
+
 /**
  * Wait for the project's NemoGuardrails CR and its published Service endpoint to become ready.
  * The Service may run in a shared infrastructure namespace rather than the project namespace.

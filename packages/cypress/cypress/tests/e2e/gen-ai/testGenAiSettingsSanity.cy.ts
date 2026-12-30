@@ -6,8 +6,6 @@ import {
 } from '../../../utils/oc_commands/project';
 import { waitForOGXServerReady } from '../../../utils/oc_commands/ogxServer';
 import {
-  applyOpenShiftYaml,
-  pollUntilSuccess,
   startPortForward,
   stopPortForward,
   waitForResource,
@@ -23,6 +21,8 @@ import {
   forceDashboardConfigRefresh,
   createGenAiPromptViaAPI,
   deleteGenAiPromptViaAPI,
+  deployCustomEndpointRagFixture,
+  type CustomEndpointRagFixture,
   waitForNemoGuardrailsWithCA,
 } from '../../../utils/oc_commands/genAi';
 import {
@@ -34,7 +34,6 @@ import { generateTestUUID } from '../../../utils/uuidGenerator';
 import type { CustomEndpointTestData } from '../../../types';
 import { createCleanProject } from '../../../utils/projectChecker';
 import { genAiPlayground } from '../../../pages/genAiPlayground';
-import { replacePlaceholdersInYaml } from '../../../utils/yaml_files';
 
 const NEMO_GUARDRAILS_LOCAL_PORT = Number(Cypress.env('CY_NEMO_GUARDRAILS_LOCAL_PORT') ?? 9443);
 
@@ -53,6 +52,7 @@ const SHARED_STATE_SUITE_CONFIG = {
 
 describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUITE_CONFIG, () => {
   let testData: Omit<CustomEndpointTestData, 'modelId' | 'endpointUrl'>;
+  let endpoint: CustomEndpointRagFixture;
   let externalProvidersBaseline: boolean | undefined;
   let projectCleanupRequired = false;
   let portForwardHandle: PortForwardHandle | null = null;
@@ -60,11 +60,11 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
   const createdPrompts: string[] = [];
   const projectName = `custom-ep-e2e-${generateTestUUID()}`;
   const modelId = 'cypress-rag-model';
-  const endpointName = 'genai-custom-endpoint';
-  const endpointUrl = `https://${endpointName}.${projectName}.svc:8443/v1`;
   const endpointApiKey = crypto.randomUUID();
-  const serviceCaConfigMap = 'genai-custom-endpoint-service-ca';
-  const serviceCaKey = 'service-ca.crt';
+  const baseUrl = Cypress.config('baseUrl');
+  const useRoute =
+    Boolean(Cypress.env('E2E_PROXY')) ||
+    (!!baseUrl && ['localhost', '127.0.0.1', '[::1]'].includes(new URL(baseUrl).hostname));
 
   retryableBefore(() => {
     cy.fixture('e2e/genAi/testGenAiSettingsSanity.yaml', 'utf8').then((yamlContent: string) => {
@@ -85,21 +85,10 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       waitForUserProjectAccess(projectName, HTPASSWD_CLUSTER_ADMIN_USER.USERNAME);
 
       cy.step('Deploy the custom endpoint fixture in the test project');
-      cy.fixture('resources/genAi/custom-endpoint-rag.yaml', 'utf8').then((manifest: string) =>
-        applyOpenShiftYaml(
-          replacePlaceholdersInYaml(manifest, {
-            MODEL_ID: modelId,
-            ENDPOINT_API_KEY: endpointApiKey,
-          }),
-          projectName,
-        ),
-      );
-      cy.exec(`oc rollout status deployment/${endpointName} -n ${projectName} --timeout=120s`, {
-        timeout: 135000,
-      });
-      pollUntilSuccess(
-        `oc get configmap ${serviceCaConfigMap} -n ${projectName} -o json | jq -e '(.data["${serviceCaKey}"] // "") | contains("-----BEGIN CERTIFICATE-----")'`,
-        'OpenShift service CA to be published',
+      deployCustomEndpointRagFixture(projectName, modelId, endpointApiKey, useRoute).then(
+        (fixture) => {
+          endpoint = fixture;
+        },
       );
 
       cy.step('Enable MLflow backend (tracking server only — no MF remote check)');
@@ -192,7 +181,7 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       genAiPlayground.findDisplayNameInput().clear().type(testData.displayName);
 
       cy.step('Fill in Endpoint URL');
-      genAiPlayground.findEndpointUrlInput().clear().type(endpointUrl);
+      genAiPlayground.findEndpointUrlInput().clear().type(endpoint.url);
 
       cy.step('Fill in API key');
       genAiPlayground.findTokenInput().clear().type(endpointApiKey, { log: false });
@@ -231,19 +220,19 @@ describe('Verify settings in playground using custom endpoint', SHARED_STATE_SUI
       cy.step('Wait for OGX Server to be ready');
       waitForOGXServerReady(projectName);
 
-      cy.step('Wait for NemoGuardrails with the OpenShift service CA');
+      cy.step('Wait for NemoGuardrails with the custom endpoint CA');
       // Local port must match the BFF's NEMO_GUARDRAILS_URL. Override the default 9443
       // with CY_NEMO_GUARDRAILS_LOCAL_PORT when the local BFF uses another port.
-      waitForNemoGuardrailsWithCA(projectName, serviceCaConfigMap, serviceCaKey).then(
-        ({ namespace, name, port }) => {
-          cy.step('Start port-forward for the published NeMo Guardrails Service');
-          startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then(
-            (handle) => {
-              nemoPortForwardHandle = handle;
-            },
-          );
-        },
-      );
+      waitForNemoGuardrailsWithCA(
+        projectName,
+        endpoint.caConfigMapName,
+        endpoint.caConfigMapKey,
+      ).then(({ namespace, name, port }) => {
+        cy.step('Start port-forward for the published NeMo Guardrails Service');
+        startPortForward(namespace, name, NEMO_GUARDRAILS_LOCAL_PORT, 3000, port).then((handle) => {
+          nemoPortForwardHandle = handle;
+        });
+      });
 
       cy.step('Wait for playground service to be created');
       waitForResource('service', testData.lsdServiceName, projectName);
