@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -158,6 +159,61 @@ func TestOpenAPIGovernanceTenantContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The details routes answer with an empty kind when the caller may not list the models. The requests
+// that write a model reference must still name one of the two kinds.
+func TestOpenAPIModelReferenceKindContract(t *testing.T) {
+	content, err := os.ReadFile("../../openapi.yaml")
+	if err != nil {
+		t.Fatalf("read openapi.yaml: %v", err)
+	}
+	var spec map[string]any
+	if err := yaml.Unmarshal(content, &spec); err != nil {
+		t.Fatalf("unmarshal openapi.yaml: %v", err)
+	}
+
+	modelKinds := []any{"LLMInferenceService", "ExternalModel"}
+	response := []string{"get", "responses", "200", "content", "application/json", "schema",
+		"properties", "modelRefs", "items", "properties", "modelRef", "properties", "kind", "enum"}
+	request := []string{"requestBody", "content", "application/json", "schema", "properties", "modelRef", "properties", "kind", "enum"}
+	for _, test := range []struct {
+		name string
+		path []string
+		want []any
+	}{
+		{"subscription details", append([]string{"paths", "/api/v1/subscription-info/{name}"}, response...), append(slices.Clone(modelKinds), "")},
+		{"policy details", append([]string{"paths", "/api/v1/view-policy/{name}"}, response...), append(slices.Clone(modelKinds), "")},
+		{"create a model", append([]string{"paths", "/api/v1/maasmodel", "post"}, request...), modelKinds},
+		{"update a model", append([]string{"paths", "/api/v1/maasmodel/{namespace}/{name}", "put"}, request...), modelKinds},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := openAPIValue(t, spec, test.path...); !reflect.DeepEqual(got, test.want) {
+				t.Errorf("kind enum = %q, want %q", got, test.want)
+			}
+		})
+	}
+}
+
+// openAPIValue returns the value at the path and follows each $ref on the way.
+func openAPIValue(t *testing.T, spec map[string]any, path ...string) any {
+	t.Helper()
+	var value any = spec
+	for i, key := range path {
+		object, ok := value.(map[string]any)
+		if !ok {
+			t.Fatalf("%s is not an object", strings.Join(path[:i], " > "))
+		}
+		if value, ok = object[key]; !ok {
+			t.Fatalf("%s is missing", strings.Join(path[:i+1], " > "))
+		}
+		if next, ok := value.(map[string]any); ok {
+			if ref, ok := next["$ref"].(string); ok {
+				value = openAPIValue(t, spec, strings.Split(strings.TrimPrefix(ref, "#/"), "/")...)
+			}
+		}
+	}
+	return value
 }
 
 func hasTenantHeaderParameter(parameters []tenantContractParameter) bool {

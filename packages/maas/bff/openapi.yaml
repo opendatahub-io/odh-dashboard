@@ -4273,6 +4273,25 @@ components:
         - kind
         - name
 
+    ModelReferenceSummary:
+      type: object
+      description: >
+        Reference to a model endpoint in a response. In the details of a subscription or policy, both
+        fields are empty if the caller may not list the MaaSModelRef resources of the cluster.
+      properties:
+        kind:
+          type: string
+          enum: [LLMInferenceService, ExternalModel, '']
+          description: Kind of the model resource
+          example: LLMInferenceService
+        name:
+          type: string
+          description: Name of the model resource
+          example: llama-2-7b-chat
+      required:
+        - kind
+        - name
+
     MaaSModelRefSummary:
       type: object
       description: BFF representation of a MaaSModelRef Kubernetes custom resource
@@ -4294,7 +4313,7 @@ components:
           description: Optional description of the model (from openshift.io/description annotation)
           example: IBM Granite 3 8B instruction-tuned language model.
         modelRef:
-          $ref: '#/components/schemas/ModelReference'
+          $ref: '#/components/schemas/ModelReferenceSummary'
         phase:
           type: string
           enum: [Pending, Ready, Unhealthy, Failed]
