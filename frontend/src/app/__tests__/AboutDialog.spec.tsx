@@ -50,6 +50,8 @@ const useClusterInfoMock = jest.mocked(useClusterInfo);
 const useFetchDscStatusMock = jest.mocked(useFetchDscStatus);
 const useWatchOperatorSubscriptionStatusMock = jest.mocked(useWatchOperatorSubscriptionStatus);
 
+const logoSrc = '/branding/logo-light.svg?v=1';
+
 describe('AboutDialog', () => {
   const lastUpdated = new Date('2024-06-25T00:00:00Z');
   let dashboardConfig: DashboardConfigKind;
@@ -127,7 +129,7 @@ describe('AboutDialog', () => {
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
     // eslint-disable-next-line no-restricted-syntax
-    render(<AboutDialog onClose={jest.fn()} />);
+    render(<AboutDialog logoSrc={logoSrc} onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
     const name = await screen.findByTestId('about-product-name');
@@ -174,7 +176,7 @@ describe('AboutDialog', () => {
     useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
     // eslint-disable-next-line no-restricted-syntax
-    render(<AboutDialog onClose={jest.fn()} />);
+    render(<AboutDialog logoSrc={logoSrc} onClose={jest.fn()} />);
 
     const aboutText = await screen.findByTestId('about-text');
     const name = await screen.findByTestId('about-product-name');
@@ -230,7 +232,7 @@ describe('AboutDialog', () => {
       useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
       useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
 
-      render(<AboutDialog onClose={jest.fn()} />);
+      render(<AboutDialog logoSrc={logoSrc} onClose={jest.fn()} />);
 
       const table = within(screen.getByTestId('component-releases-table'));
       expect(table.queryAllByRole('cell', { name: 'Feature Store' })).toHaveLength(
@@ -260,7 +262,7 @@ describe('AboutDialog', () => {
       useClusterInfoMock.mockReturnValue(clusterInfo);
       useFetchDscStatusMock.mockReturnValue(dscFetchStatus);
       useWatchOperatorSubscriptionStatusMock.mockReturnValue(operatorSubscriptionFetchStatus);
-      render(<AboutDialog onClose={jest.fn()} />);
+      render(<AboutDialog logoSrc={logoSrc} onClose={jest.fn()} />);
       return screen.getByRole('dialog');
     };
 
@@ -268,15 +270,12 @@ describe('AboutDialog', () => {
       jest.restoreAllMocks();
     });
 
-    it("should show the brand's name and logo", () => {
+    it("should show the brand's name and the masthead's logo", () => {
       const dialog = renderWithBrand(mockPageBranding());
 
       expect(dialog).toHaveAccessibleName('Acme AI');
       expect(screen.getByRole('heading', { name: 'Acme AI' })).toBeInTheDocument();
-      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toHaveAttribute(
-        'src',
-        '/branding/logo-light.svg?v=0123456789abcdef',
-      );
+      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toHaveAttribute('src', logoSrc);
     });
 
     it('should show the About text as text, with its line breaks', () => {
@@ -289,13 +288,10 @@ describe('AboutDialog', () => {
       expect(paragraph).toHaveStyle({ whiteSpace: 'pre-line' });
     });
 
-    it('should show the stock logo and About text for a brand with only a name', () => {
+    it('should show the stock About text for a brand with only a name', () => {
       renderWithBrand({ appName: 'Acme AI' });
 
-      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toHaveAttribute(
-        'src',
-        'http://localhost/images/odh-logo-light-theme.svg',
-      );
+      expect(screen.getByRole('img', { name: 'Acme AI logo' })).toBeInTheDocument();
       expect(screen.getByTestId('about-text')).toHaveTextContent(
         /^Open Data Hub is an open source/,
       );
@@ -303,10 +299,7 @@ describe('AboutDialog', () => {
 
     it("should show the build's name for a brand with only a logo", () => {
       expect(renderWithBrand({ logoDark: '/dark.svg' })).toHaveAccessibleName('Build Product');
-      expect(screen.getByRole('img', { name: 'Build Product logo' })).toHaveAttribute(
-        'src',
-        '/dark.svg',
-      );
+      expect(screen.getByRole('img', { name: 'Build Product logo' })).toBeInTheDocument();
     });
 
     it.each([undefined, mockPageBranding()])(
@@ -331,12 +324,9 @@ describe('AboutDialog', () => {
       },
     );
 
-    it('should show the stock name, logo and About text without a brand', () => {
+    it('should show the stock name and About text without a brand', () => {
       expect(renderWithBrand()).toHaveAccessibleName('Build Product');
-      expect(screen.getByRole('img', { name: 'Build Product logo' })).toHaveAttribute(
-        'src',
-        'http://localhost/images/odh-logo-light-theme.svg',
-      );
+      expect(screen.getByRole('img', { name: 'Build Product logo' })).toBeInTheDocument();
       expect(screen.getByTestId('about-text')).toHaveTextContent(
         /^Open Data Hub is an open source/,
       );
@@ -356,7 +346,7 @@ describe('AboutDialog', () => {
       () => Promise.resolve(operatorSubscriptionStatus),
     ]);
 
-    render(<AboutDialog onClose={jest.fn()} />);
+    render(<AboutDialog logoSrc={logoSrc} onClose={jest.fn()} />);
 
     expect(screen.getByText('Problem loading product information')).toBeInTheDocument();
     expect(screen.getByText('subscription status unavailable')).toBeInTheDocument();

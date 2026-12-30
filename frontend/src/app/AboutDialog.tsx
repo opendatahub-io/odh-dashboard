@@ -4,14 +4,12 @@ import { Table, Thead, Tr, Th, Tbody, Td } from '@patternfly/react-table';
 import type { DataScienceClusterComponentStatus } from '@odh-dashboard/k8s-core';
 import { DataScienceStackComponentMap } from '@odh-dashboard/plugin-core/areas';
 import { PAGE_BRANDING } from '@odh-dashboard/ui-core/utilities/branding';
-import { getDashboardLogoSrc } from '#~/app/appUtils';
 import { ODH_PRODUCT_NAME } from '#~/utilities/const';
 import { useUser, useClusterInfo } from '#~/redux/selectors';
 import { useAppContext } from '#~/app/AppContext';
 import useFetchDscStatus from '#~/concepts/areas/useFetchDscStatus';
 import { useWatchOperatorSubscriptionStatus } from '#~/utilities/useWatchOperatorSubscriptionStatus';
 import ExternalLink from '#~/components/ExternalLink';
-import { useThemeContext } from './ThemeContext';
 
 export const RhoaiAboutText = `Red Hat® OpenShift® AI (formerly Red Hat OpenShift Data Science) is a flexible, scalable MLOps platform for data scientists and developers of artificial intelligence and machine learning (AI/ML) applications. Built using open source technologies, OpenShift AI supports the full lifecycle of AI/ML experiments and models, on premise and in the public cloud.`;
 const RhoaiDefaultReleaseName = `OpenShift AI`;
@@ -22,16 +20,17 @@ const OdhDefaultReleaseName = `Open Data Hub`;
 const OdhDefaultComponentReleaseName = `ODH`;
 
 interface AboutDialogProps {
+  /** The masthead's logo. The masthead replaces it when it can't be loaded. */
+  logoSrc: string;
   onClose: () => void;
 }
 
 // The current commit hash of the latest code is printed to the console
 // every time this dialog is opened.  it is not put on the
 // dialog itself so as not to confuse users.
-const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
+const AboutDialog: React.FC<AboutDialogProps> = ({ logoSrc, onClose }) => {
   const { isAdmin } = useUser();
   const { isRHOAI } = useAppContext();
-  const { theme } = useThemeContext();
   const { serverURL } = useClusterInfo();
   const [dscStatus, loadedDsc, errorDsc] = useFetchDscStatus();
   const [subStatus, loadedSubStatus, errorSubStatus] = useWatchOperatorSubscriptionStatus();
@@ -85,7 +84,7 @@ const AboutDialog: React.FC<AboutDialogProps> = ({ onClose }) => {
       className="odh-about-dialog"
       isOpen
       onClose={onClose}
-      brandImageSrc={getDashboardLogoSrc(theme)}
+      brandImageSrc={logoSrc}
       brandImageAlt={`${ODH_PRODUCT_NAME} logo`}
       productName={ODH_PRODUCT_NAME}
       aria-label={ODH_PRODUCT_NAME}

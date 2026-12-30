@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import { MemoryRouter } from 'react-router-dom';
 import * as branding from '@odh-dashboard/ui-core/utilities/branding';
@@ -11,7 +11,7 @@ import { useUser } from '#~/redux/selectors';
 
 jest.mock('#~/app/HeaderTools', () => ({
   __esModule: true,
-  default: () => null,
+  default: ({ logoSrc }: { logoSrc: string }) => <div data-testid="header-tools">{logoSrc}</div>,
 }));
 
 jest.mock('#~/redux/selectors', () => ({
@@ -27,9 +27,7 @@ const logoDark = '/branding/logo-dark.svg?v=2';
 const stockLight = 'http://localhost/images/odh-logo-light-theme.svg';
 const stockDark = 'http://localhost/images/odh-logo-dark-theme.svg';
 
-const renderLogo = (theme: string, brand?: branding.PageBranding) => {
-  jest.replaceProperty(branding, 'PAGE_BRANDING', brand);
-  jest.replaceProperty(uiCoreConst, 'ODH_PRODUCT_NAME', brand?.appName ?? 'Build Product');
+const mockTheme = (theme: string) =>
   jest.mocked(useThemeContext).mockReturnValue({
     theme,
     setAllThemes: jest.fn(),
@@ -38,6 +36,23 @@ const renderLogo = (theme: string, brand?: branding.PageBranding) => {
     contrastMode: 'system',
     setContrastMode: jest.fn(),
   });
+
+const createHeader = () => (
+  <MemoryRouter>
+    <Header
+      onNotificationsClick={jest.fn()}
+      dashboardConfig={{}}
+      devFeatureFlags={null}
+      setDevFeatureFlag={jest.fn()}
+      resetDevFeatureFlags={jest.fn()}
+    />
+  </MemoryRouter>
+);
+
+const renderHeader = (theme: string, brand?: branding.PageBranding) => {
+  jest.replaceProperty(branding, 'PAGE_BRANDING', brand);
+  jest.replaceProperty(uiCoreConst, 'ODH_PRODUCT_NAME', brand?.appName ?? 'Build Product');
+  mockTheme(theme);
   jest.mocked(useUser).mockReturnValue({
     username: 'test-user',
     userID: '1234',
@@ -46,17 +61,11 @@ const renderLogo = (theme: string, brand?: branding.PageBranding) => {
     userLoading: false,
     userError: null,
   });
-  render(
-    <MemoryRouter>
-      <Header
-        onNotificationsClick={jest.fn()}
-        dashboardConfig={{}}
-        devFeatureFlags={null}
-        setDevFeatureFlag={jest.fn()}
-        resetDevFeatureFlags={jest.fn()}
-      />
-    </MemoryRouter>,
-  );
+  return render(createHeader());
+};
+
+const renderLogo = (theme: string, brand?: branding.PageBranding) => {
+  renderHeader(theme, brand);
   return screen.getByTestId('masthead-brand-logo');
 };
 
@@ -95,5 +104,41 @@ describe('Header masthead logo', () => {
     { name: "the build's name", brand: undefined, alt: 'Build Product' },
   ])('should use $name as alt text for $brand', ({ brand, alt }) => {
     expect(renderLogo('light', brand)).toHaveAttribute('alt', alt);
+  });
+
+  it.each([
+    { theme: 'light', brand: { logoLight, logoDark }, logos: [logoLight, logoDark, stockLight] },
+    { theme: 'dark', brand: { logoLight, logoDark }, logos: [logoDark, logoLight, stockDark] },
+    { theme: 'dark', brand: { logoLight }, logos: [logoLight, stockDark] },
+  ])(
+    'should try $logos in the $theme theme and stop at the stock logo',
+    ({ theme, brand, logos }) => {
+      const logo = renderLogo(theme, brand);
+
+      // The stock logo fails too, and stays.
+      [...logos, logos[logos.length - 1]].forEach((src) => {
+        expect(logo).toHaveAttribute('src', src);
+        // The About dialog gets the same logo.
+        expect(screen.getByTestId('header-tools')).toHaveTextContent(src);
+        fireEvent.error(logo);
+      });
+    },
+  );
+
+  it('should not try a failed logo again when the theme changes', () => {
+    const { rerender } = renderHeader('light', { logoLight, logoDark });
+    const logo = screen.getByTestId('masthead-brand-logo');
+
+    mockTheme('dark');
+    rerender(createHeader());
+    expect(logo).toHaveAttribute('src', logoDark);
+    fireEvent.error(logo);
+    expect(logo).toHaveAttribute('src', logoLight);
+    fireEvent.error(logo);
+    expect(logo).toHaveAttribute('src', stockDark);
+
+    mockTheme('light');
+    rerender(createHeader());
+    expect(logo).toHaveAttribute('src', stockLight);
   });
 });
