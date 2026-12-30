@@ -54,6 +54,11 @@ body,
   }
 }
 
+// PatternFly sets the height of the About dialog's logo, so a wide image loses its shape when it gets narrower.
+.odh-about-dialog .pf-v6-c-about-modal-box__brand-image {
+  object-fit: contain;
+}
+
 .ai-u-spin {
   animation: pf-v6-c-spinner-animation-rotate 3s linear infinite;
 }

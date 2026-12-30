@@ -331,7 +331,7 @@ describe('Application', () => {
       appChrome.findMastheadLogo().should('have.attr', 'alt', 'Acme home');
     });
 
-    it('should keep the shape of a logo that is wider than the masthead allows', () => {
+    it('should keep the shape of a logo that is wider than the masthead or the about modal allows', () => {
       interceptBrandLogos({ width: 600, height: 60 });
       interceptPageBranding({ logoLight });
       appChrome.visit();
@@ -345,6 +345,11 @@ describe('Application', () => {
           const box = $logo.parent()[0].getBoundingClientRect();
           expect($logo[0].getBoundingClientRect().width).to.be.at.most(box.width);
         });
+
+      aboutDialog.show();
+      aboutDialog
+        .findLogo(`${Cypress.env('ODH_PRODUCT_NAME')} logo`)
+        .should('have.css', 'object-fit', 'contain');
     });
 
     it("should show the brand's name, logo and About text in the about modal", () => {
