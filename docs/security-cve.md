@@ -195,10 +195,12 @@ one approver per package. Members of the
 
 - **Manifest/lockfile-only PR** (most Dependabot, Renovate and manual CVE bumps): ask one
   dependency approver for `/approve`.
-- **PR that also changes code, `Dockerfile*` or workflows** (API migrations, Go toolchain or base
-  image bumps): the dependency approver covers the manifests and the owning teams approve the
-  rest. To unblock the security fix faster, split the code change into its own PR when it can land
-  first.
+- **PR that also changes package or distribution `Dockerfile*`** (base-image or toolchain bumps): `platform-approvers`
+  can approve those Dockerfiles; a dependency approver covers the manifests. No package-team
+  approval needed, provided the PR only touches those files and dependency manifests. See [Platform approvers](adding-owners-and-reviewers.md#platform-approvers).
+- **PR that also changes code or workflows** (API migrations, build-system changes): the dependency
+  approver covers the manifests and the owning teams approve the rest. To unblock the security fix
+  faster, split the code change into its own PR when it can land first.
 - `upstream/` trees are not covered; fix them upstream (see above).
 
 ## Fixing CVEs on Release Branches
