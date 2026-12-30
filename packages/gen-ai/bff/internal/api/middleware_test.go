@@ -12,6 +12,7 @@ import (
 	"github.com/opendatahub-io/gen-ai/internal/config"
 	"github.com/opendatahub-io/gen-ai/internal/constants"
 	"github.com/opendatahub-io/gen-ai/internal/integrations"
+	"github.com/opendatahub-io/gen-ai/internal/integrations/bffclient"
 	"github.com/opendatahub-io/gen-ai/internal/integrations/kubernetes"
 	"github.com/opendatahub-io/gen-ai/internal/integrations/kubernetes/k8smocks"
 	"github.com/opendatahub-io/gen-ai/internal/integrations/llamastack"
@@ -31,6 +32,28 @@ type CapturingMockClientFactory struct {
 func (f *CapturingMockClientFactory) CreateClient(baseURL string, authToken string, insecureSkipVerify bool, rootCAs *x509.CertPool, apiPath string) llamastack.LlamaStackClientInterface {
 	f.CapturedURL = baseURL
 	return lsmocks.NewMockClientFactory().CreateClient(baseURL, authToken, insecureSkipVerify, rootCAs, apiPath)
+}
+
+type CapturingBFFClientFactory struct {
+	CapturedHeaders map[string]string
+	inner           bffclient.BFFClientFactory
+}
+
+func (f *CapturingBFFClientFactory) CreateClient(target bffclient.BFFTarget, authToken string) bffclient.BFFClientInterface {
+	return f.inner.CreateClient(target, authToken)
+}
+
+func (f *CapturingBFFClientFactory) CreateClientWithHeaders(target bffclient.BFFTarget, authToken string, headers map[string]string) bffclient.BFFClientInterface {
+	f.CapturedHeaders = headers
+	return f.inner.CreateClientWithHeaders(target, authToken, headers)
+}
+
+func (f *CapturingBFFClientFactory) GetConfig(target bffclient.BFFTarget) *bffclient.BFFServiceConfig {
+	return f.inner.GetConfig(target)
+}
+
+func (f *CapturingBFFClientFactory) IsTargetConfigured(target bffclient.BFFTarget) bool {
+	return f.inner.IsTargetConfigured(target)
 }
 
 var _ = Describe("AttachOGXClient", func() {
