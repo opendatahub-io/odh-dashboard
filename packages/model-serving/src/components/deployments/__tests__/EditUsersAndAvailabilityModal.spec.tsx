@@ -34,24 +34,28 @@ const mockGatewayField: WizardField = {
   component: () => null,
 };
 
-jest.mock('@odh-dashboard/plugin-core', () => ({
-  HookNotify: ({
-    useHook,
-    args,
-    onNotify,
-  }: {
-    useHook: (...args: never[]) => unknown;
-    args: never[];
-    onNotify: (value: unknown) => void;
-  }) => {
-    const data = useHook(...args);
-    React.useEffect(() => onNotify(data), [data, onNotify]);
-    return null;
-  },
-  useAccessReview: () => [true, true],
-  useHostApiInfra: () => ({ getSecretsByLabel: jest.fn() }),
-  useResolvedExtensions: () => [[], true, []],
-}));
+jest.mock('@odh-dashboard/plugin-core', () => {
+  const mockReact = jest.requireActual<typeof React>('react');
+
+  return {
+    HookNotify: ({
+      useHook,
+      args,
+      onNotify,
+    }: {
+      useHook: (...args: never[]) => unknown;
+      args: never[];
+      onNotify: (value: unknown) => void;
+    }) => {
+      const data = useHook(...args);
+      mockReact.useEffect(() => onNotify(data), [data, onNotify]);
+      return null;
+    },
+    useAccessReview: () => [true, true],
+    useHostApiInfra: () => ({ getSecretsByLabel: jest.fn() }),
+    useResolvedExtensions: () => [[], true, []],
+  };
+});
 
 jest.mock('../../deploymentWizard/useExtractFormDataFromDeployment', () => ({
   useExtractFormDataFromDeployment: () => ({
