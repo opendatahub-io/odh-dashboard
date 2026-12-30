@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -53,8 +54,10 @@ func GetGatewayListHandler(app *App, w http.ResponseWriter, r *http.Request, _ h
 			status := upstreamErr.StatusCode
 			switch {
 			case status == http.StatusUnauthorized, status == http.StatusForbidden:
-			case status == 0 || status >= http.StatusInternalServerError:
-				status = http.StatusServiceUnavailable
+			case status == 0:
+				status = http.StatusGatewayTimeout
+			case status >= http.StatusInternalServerError:
+				status = http.StatusBadGateway
 			default:
 				status = http.StatusBadGateway
 			}
@@ -63,7 +66,11 @@ func GetGatewayListHandler(app *App, w http.ResponseWriter, r *http.Request, _ h
 			return
 		}
 		app.logger.Warn("Model-serving gateway discovery unavailable", "error", err)
-		app.tenantErrorResponse(w, r, http.StatusServiceUnavailable, "gateway_discovery_unavailable", "Gateway discovery is unavailable")
+		status := http.StatusBadGateway
+		if errors.Is(err, context.DeadlineExceeded) {
+			status = http.StatusGatewayTimeout
+		}
+		app.tenantErrorResponse(w, r, status, "gateway_discovery_unavailable", "Gateway discovery is unavailable")
 		return
 	}
 

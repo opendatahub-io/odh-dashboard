@@ -1,20 +1,12 @@
 import { renderHook, waitFor } from '@testing-library/react';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import {
   MaaSGatewayFieldWizardField,
   type MaaSGatewayFieldData,
 } from '~/odh/modelServingExtensions/modelDeploymentWizard/MaaSGatewayField';
 
-jest.mock('@openshift/dynamic-plugin-sdk', () => ({
-  useFeatureFlag: jest.fn(),
-}));
-
-const mockUseFeatureFlag = jest.mocked(useFeatureFlag);
-
 describe('MaaSGatewayField', () => {
   beforeEach(() => {
     jest.resetAllMocks();
-    mockUseFeatureFlag.mockReturnValue([true, jest.fn()]);
   });
 
   afterEach(() => {
@@ -42,5 +34,14 @@ describe('MaaSGatewayField', () => {
       '/maas/api/v1/gateways?namespace=project-ns',
       expect.objectContaining({ method: 'GET' }),
     );
+  });
+
+  it('is included in the availability editor networking fields for LLM inference deployments', () => {
+    expect(MaaSGatewayFieldWizardField.parentId).toBe('networking');
+    expect(
+      MaaSGatewayFieldWizardField.isActive({
+        deploymentMethod: { method: 'llm-inference-service-llmd' },
+      }),
+    ).toBe(true);
   });
 });

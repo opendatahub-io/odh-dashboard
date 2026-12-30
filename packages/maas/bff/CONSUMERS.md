@@ -17,7 +17,6 @@ These paths represent the **standardized inter-BFF API** for all odh-dashboard p
 | `GET`  | `/api/v1/models`   | List models using the authenticated request identity |
 | `GET`  | `/api/v1/subscriptions` | List subscriptions visible to the authenticated user |
 | `GET`  | `/api/v1/gateway-url` | Get the externally reachable MaaS API base URL for the default or requested tenant   |
-| `GET`  | `/api/v1/gateways` | List caller-visible gateways with MaaS tenant availability                         |
 
 ---
 
@@ -69,15 +68,6 @@ Returns **`503 Service Unavailable`** while MaaS gateway discovery has not compl
 - **`409 Conflict`** with `tenant_no_route_host`: the tenant exists but has no externally reachable gateway URL.
 
 If tenant discovery cannot confirm a requested tenant, the BFF returns **`503 tenant_lookup_unavailable`** instead of falling back to the default gateway.
-
-### `GET /api/v1/gateways`
-
-Calls the existing model-serving gateway-list endpoint and adds `maas: true` when the gateway
-name and namespace match a gateway in the MaaS service-account tenant cache. The response keeps
-the existing gateway-list shape and adds the boolean field. If MaaS is unavailable, callers can
-fall back to `/api/service/model-serving/api/v1/gateways`.
-The cache is populated with the service account's caller-visible tenant list; until the BFF can
-read all tenants, gateways owned by other tenants are reported as `maas: false`.
 
 ---
 

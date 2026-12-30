@@ -423,6 +423,8 @@ paths:
       description: >
         Calls model-serving-api gateway discovery for the caller and adds `maas: true`
         when a gateway is associated with a tenant in the MaaS service-account tenant cache.
+        Gateways owned by tenants outside the service-account-visible tenant cache are
+        currently reported as `maas: false`.
       parameters:
         - name: namespace
           in: query
@@ -446,6 +448,8 @@ paths:
           description: Gateway discovery failed
         '503':
           description: Gateway discovery unavailable
+        '504':
+          description: Gateway discovery timed out
 
   /api/v1/gateway-url:
     get:

@@ -10,7 +10,7 @@ import type {
   ModelServingDeploymentsBannerExtension,
   ModelServingDeploymentUserAccess,
 } from '@odh-dashboard/model-serving/extension-points';
-import { MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
+import { MAAS_MULTI_TENANCY, MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
 import type { MaaSFieldType, MaaSFieldValue } from './modelDeploymentWizard/MaaSEndpointCheckbox';
 import {
   MaaSGatewayFieldWizardField,
@@ -21,7 +21,7 @@ const MAAS_ENDPOINT_FIELD_ID = 'maas/save-as-maas-checkbox';
 
 const MAAS_GATEWAY_FIELD_EXTENSION: WizardFieldExtension<MaaSGatewayFieldType, LLMdDeployment> = {
   type: 'model-serving.deployment/wizard-field',
-  flags: { required: [MODEL_AS_SERVICE_ID] },
+  flags: { required: [MODEL_AS_SERVICE_ID, MAAS_MULTI_TENANCY] },
   properties: {
     platform: MODEL_AS_SERVICE_ID,
     field: () => Promise.resolve(MaaSGatewayFieldWizardField),

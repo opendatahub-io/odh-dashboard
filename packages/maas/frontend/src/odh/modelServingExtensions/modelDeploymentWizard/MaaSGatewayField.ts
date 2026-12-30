@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { useFeatureFlag } from '@openshift/dynamic-plugin-sdk';
 import { mergeRequestInit, type K8sAPIOptions } from '@odh-dashboard/k8s-core';
+import { isLLMInferenceServiceActive } from '@odh-dashboard/llmd-serving/formUtils';
 import type { ProjectSectionType } from '@odh-dashboard/model-serving/shared/wizard-fields';
 import type { WizardField } from '@odh-dashboard/model-serving/shared/types/form-data';
 import useFetch, { NotReadyError } from '@odh-dashboard/ui-core/hooks/useFetch';
@@ -39,13 +39,9 @@ export const isMaaSGateway = (value: unknown): value is MaaSGateway =>
 const useMaaSGatewayOptions = (
   dependencies?: MaaSGatewayDependencies,
 ): { data: MaaSGateway[]; loaded: boolean; loadError?: Error } => {
-  const [enabled] = useFeatureFlag('maasMultiTenancy');
   const namespace = dependencies?.project?.projectName;
   const load = React.useCallback(
     async (opts: K8sAPIOptions): Promise<MaaSGateway[]> => {
-      if (enabled !== true) {
-        return EMPTY_GATEWAYS;
-      }
       if (!namespace) {
         throw new NotReadyError('Namespace is required for MaaS gateway discovery');
       }
@@ -70,7 +66,7 @@ const useMaaSGatewayOptions = (
       }
       return body.gateways;
     },
-    [enabled, namespace],
+    [namespace],
   );
 
   const { data, loaded, error } = useFetch(load, EMPTY_GATEWAYS, {
@@ -84,7 +80,8 @@ export const MaaSGatewayField: React.FC = () => null;
 export const MaaSGatewayFieldWizardField: MaaSGatewayFieldType = {
   id: MAAS_GATEWAYS_FIELD_ID,
   type: 'addition' as const,
-  isActive: () => true,
+  parentId: 'networking',
+  isActive: isLLMInferenceServiceActive,
   reducerFunctions: {
     setFieldData: (value: MaaSGatewayFieldData): MaaSGatewayFieldData => value,
     getInitialFieldData: (

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -117,6 +118,24 @@ func TestGetGatewayListHandlerReturnsBadGatewayWhenTenantCacheUnavailable(t *tes
 	}
 	if strings.Contains(recorder.Body.String(), "tenant discovery cache") {
 		t.Fatal("response leaked the internal tenant cache error")
+	}
+}
+
+func TestGetGatewayListHandlerReturnsGatewayTimeoutWhenModelServingTimesOut(t *testing.T) {
+	app := &App{
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		modelServingClient: gatewayClientFunc(func(context.Context, string, http.Header) ([]models.GatewayRef, error) {
+			return nil, errors.Join(context.DeadlineExceeded, errors.New("model-serving request timed out"))
+		}),
+	}
+	request := httptest.NewRequest(http.MethodGet, "/api/v1/gateways?namespace=project", nil)
+	request = request.WithContext(context.WithValue(request.Context(), constants.RequestIdentityKey, &kubernetes.RequestIdentity{Token: "caller-token"}))
+	recorder := httptest.NewRecorder()
+
+	GetGatewayListHandler(app, recorder, request, nil)
+
+	if recorder.Code != http.StatusGatewayTimeout {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusGatewayTimeout)
 	}
 }
 
