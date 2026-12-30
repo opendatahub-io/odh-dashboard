@@ -89,6 +89,18 @@ describe('getSubscriptionInfo', () => {
     );
   });
 
+  it('should accept models of which only the name and namespace are known', async () => {
+    const namesOnly = {
+      ...validSubscriptionInfoResponse,
+      modelRefs: [
+        { name: 'test-model', namespace: 'maas-models', modelRef: { kind: '', name: '' } },
+      ],
+    };
+    mockRestGET.mockResolvedValue({ data: namesOnly });
+
+    await expect(getSubscriptionInfo('test-sub')({} as never)).resolves.toStrictEqual(namesOnly);
+  });
+
   it('should throw for a response missing required subscription fields', async () => {
     const invalid = { ...validSubscriptionInfoResponse, subscription: null };
     mockRestGET.mockResolvedValue(invalid);

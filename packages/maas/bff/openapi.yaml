@@ -1259,6 +1259,9 @@ paths:
         the MaaSSubscription resource, related MaaSModelRef resources, and
         associated MaaSAuthPolicy resources.
 
+        If the caller may not list the MaaSModelRef resources of the cluster, each entry in
+        `modelRefs` has only `name` and `namespace`; `modelRef.kind` and `modelRef.name` are empty.
+
         K8s calls: GET /k8s/v1/maassubscription/:name, GET /k8s/v1/maasmodelref, GET /k8s/v1/maasauthpolicy
       parameters:
         - $ref: '#/components/parameters/MaaSGovernanceTenant'
@@ -1745,6 +1748,9 @@ paths:
       description: >
         Returns detailed information about a specific policy, including
         the MaaSAuthPolicy resource and related MaaSModelRef summaries.
+
+        If the caller may not list the MaaSModelRef resources of the cluster, each entry in
+        `modelRefs` has only `name` and `namespace`; `modelRef.kind` and `modelRef.name` are empty.
 
         K8s calls: GET /k8s/v1/maasauthpolicy/:name, GET /k8s/v1/maasmodelref
       parameters:

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -341,6 +342,71 @@ func TestFailedCreateCleansUpInTheNamespaceOfTheTenant(t *testing.T) {
 	}
 	if got := env.governanceNamespaces(); !slices.Equal(got, []string{testTenantNamespace}) {
 		t.Fatalf("namespaces = %q, want only %q", got, testTenantNamespace)
+	}
+}
+
+// A tenant admin may read the subscriptions and policies of the tenant, but not list the models of the cluster.
+func TestDetailsWithoutTheRightToListModels(t *testing.T) {
+	forbidden := k8sErrors.NewForbidden(constants.MaaSModelRefGvr.GroupResource(), "", errors.New("not at the cluster scope"))
+	modelRefs := []any{
+		map[string]any{"name": "model-a", "namespace": "models"},
+		map[string]any{"name": "model-b", "namespace": "other-models"},
+	}
+	for _, details := range []struct {
+		url, kind string
+		resource  schema.GroupVersionResource
+	}{
+		{"/api/v1/subscription-info/shared", "MaaSSubscription", constants.MaaSSubscriptionGvr},
+		{"/api/v1/view-policy/shared", "MaaSAuthPolicy", constants.MaaSAuthPolicyGvr},
+	} {
+		for _, test := range []struct {
+			name       string
+			header     []string
+			namespace  string
+			listErr    error
+			wantStatus int
+		}{
+			{"no header", nil, testDefaultNamespace, forbidden, http.StatusOK},
+			{"tenant", []string{testTenantName}, testTenantNamespace, forbidden, http.StatusOK},
+			{"another error", []string{testTenantName}, testTenantNamespace, errors.New("connection refused"), http.StatusInternalServerError},
+		} {
+			t.Run(details.kind+" "+test.name, func(t *testing.T) {
+				env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, testAITenant(testTenantNamespace))
+				object := testMaaSObject(details.kind, test.namespace, "shared")
+				object.Object["spec"] = map[string]any{"modelRefs": modelRefs}
+				if err := env.caller.Tracker().Update(details.resource, object, test.namespace); err != nil {
+					t.Fatalf("store the test object: %v", err)
+				}
+				env.caller.PrependReactor("list", "maasmodelrefs", func(k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, test.listErr
+				})
+
+				rr := env.do(governanceTestRoute{method: http.MethodGet, url: details.url}, test.header...)
+				if rr.Code != test.wantStatus {
+					t.Fatalf("status = %d, want %d; body = %s", rr.Code, test.wantStatus, rr.Body.String())
+				}
+				if test.wantStatus != http.StatusOK {
+					return
+				}
+				var response Envelope[struct {
+					ModelRefs []models.MaaSModelRefSummary `json:"modelRefs"`
+				}, None]
+				if err := json.Unmarshal(rr.Body.Bytes(), &response); err != nil {
+					t.Fatalf("decode %q: %v", rr.Body.String(), err)
+				}
+				want := []models.MaaSModelRefSummary{
+					{Name: "model-a", Namespace: "models"},
+					{Name: "model-b", Namespace: "other-models"},
+				}
+				if !reflect.DeepEqual(response.Data.ModelRefs, want) {
+					t.Fatalf("modelRefs = %+v, want %+v", response.Data.ModelRefs, want)
+				}
+				// The frontend refuses a summary without these two strings.
+				if body := strings.Join(strings.Fields(rr.Body.String()), ""); !strings.Contains(body, `"modelRef":{"kind":"","name":""}`) {
+					t.Fatalf("no empty modelRef in %s", body)
+				}
+			})
+		}
 	}
 }
 
