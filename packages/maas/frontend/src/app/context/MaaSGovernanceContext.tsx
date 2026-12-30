@@ -23,7 +23,7 @@ type MaaSGovernanceContextType = {
   modelRefs: MaaSModelRefSummary[];
   groups: string[];
   overviewRows: ModelOverviewItem[];
-  /** True when models, subscriptions, and policies are all loaded and empty — hides tabs. */
+  /** True when models, subscriptions, and policies are all loaded and empty. */
   isEmpty: boolean;
   /** All four base fetches have completed (create/edit pages). */
   loaded: boolean;

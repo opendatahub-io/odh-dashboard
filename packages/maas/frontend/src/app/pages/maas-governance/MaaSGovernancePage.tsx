@@ -41,7 +41,8 @@ const MaaSGovernancePage: React.FC = () => {
       title="MaaS governance"
       description="Manage subscriptions and authorization policies that control access to models through the Models-as-a-Service (MaaS) gateway."
       loaded={overviewLoaded || !!overviewError}
-      empty={isEmpty}
+      // A service template can stay behind after its model is removed, so its tab must stay reachable.
+      empty={isEmpty && !showServiceTemplates}
       loadError={overviewError}
       emptyStatePage={
         <EmptyStatePage

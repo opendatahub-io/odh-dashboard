@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
+import { MemoryRouter } from 'react-router-dom';
 import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import { AreaContext, type IsAreaAvailableStatus } from '@odh-dashboard/plugin-core/areas';
@@ -8,6 +9,7 @@ import MaaSGovernancePage from '~/app/pages/maas-governance/MaaSGovernancePage';
 
 const mockNavigate = jest.fn();
 let mockTab: string | undefined;
+let mockIsEmpty = false;
 
 jest.mock('react-router-dom', () => ({
   ...jest.requireActual('react-router-dom'),
@@ -22,7 +24,7 @@ jest.mock('~/app/context/MaaSGovernanceContext', () => ({
     modelRefs: [{ name: 'model-1' }],
     groups: [],
     overviewRows: [],
-    isEmpty: false,
+    isEmpty: mockIsEmpty,
     loaded: true,
     subscriptionsLoaded: true,
     policiesLoaded: true,
@@ -34,23 +36,6 @@ jest.mock('~/app/context/MaaSGovernanceContext', () => ({
     refresh: jest.fn(),
   }),
 }));
-
-jest.mock('@odh-dashboard/ui-core', () => {
-  const MockApplicationsPage = (
-    props: React.PropsWithChildren<{ title: string; description: React.ReactNode }>,
-  ) => (
-    <div>
-      <h1 data-testid="app-page-title">{props.title}</h1>
-      <p data-testid="app-page-description">{props.description}</p>
-      {props.children}
-    </div>
-  );
-  MockApplicationsPage.displayName = 'MockApplicationsPage';
-  return {
-    ...jest.requireActual('@odh-dashboard/ui-core'),
-    ApplicationsPage: MockApplicationsPage,
-  };
-});
 
 jest.mock('~/app/pages/maas-governance/OverviewTab', () => {
   const MockOverviewTab = () => <div data-testid="mock-overview-tab">OverviewTab</div>;
@@ -97,7 +82,9 @@ const renderWithAreas = (areas: Record<string, boolean>, store = new PluginStore
   return render(
     <PluginStoreProvider store={store}>
       <AreaContext.Provider value={{ dscStatus: null, dsciStatus: null, areasStatus }}>
-        <MaaSGovernancePage />
+        <MemoryRouter>
+          <MaaSGovernancePage />
+        </MemoryRouter>
       </AreaContext.Provider>
     </PluginStoreProvider>,
   );
@@ -107,6 +94,7 @@ describe('MaaSGovernancePage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockTab = undefined;
+    mockIsEmpty = false;
   });
 
   it('should show title and description', () => {
@@ -190,6 +178,28 @@ describe('MaaSGovernancePage', () => {
       expect(screen.queryByTestId('service-templates-tab')).not.toBeInTheDocument();
       expect(screen.queryByTestId('mock-service-templates-tab')).not.toBeInTheDocument();
       expect(screen.getByTestId('overview-tab')).toHaveAttribute('aria-selected', 'true');
+    });
+
+    it('should keep the tabs when everything else is empty and the feature is on', () => {
+      mockIsEmpty = true;
+      mockTab = 'service-templates';
+      renderWithAreas({ maasServiceTemplates: true });
+
+      expect(screen.getByTestId('overview-tab')).toBeInTheDocument();
+      expect(screen.getByTestId('mock-service-templates-tab')).toBeInTheDocument();
+      expect(screen.queryByTestId('empty-overview-page')).not.toBeInTheDocument();
+    });
+
+    it('should show the page to configure governance when everything is empty and the feature is off', () => {
+      mockIsEmpty = true;
+      renderWithAreas({ maasServiceTemplates: false });
+
+      expect(
+        screen.getByRole('heading', { name: 'Configure MaaS governance' }),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId('create-subscription-button')).toBeInTheDocument();
+      expect(screen.getByTestId('create-auth-policy-button')).toBeInTheDocument();
+      expect(screen.queryByTestId('overview-tab')).not.toBeInTheDocument();
     });
 
     it('should not show the tab in the MaaS Portal, which has the flag but no areas', () => {

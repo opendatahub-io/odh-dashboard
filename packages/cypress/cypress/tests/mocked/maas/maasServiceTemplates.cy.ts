@@ -4,7 +4,11 @@ import { MODELS_AS_A_SERVICE_READY } from '@odh-dashboard/k8s-core';
 import { asProductAdminUser } from '../../../utils/mockUsers';
 import { tablePagination } from '../../../pages/components/Pagination';
 import { maasGovernancePage, serviceTemplatesTab } from '../../../pages/modelsAsAService';
-import { interceptMaasGovernanceData, mockServiceTemplates } from '../../../utils/maasUtils';
+import {
+  interceptMaasGovernanceData,
+  mockServiceTemplates,
+  mockSubscriptionFormData,
+} from '../../../utils/maasUtils';
 
 const setFlags = (flags: { maasServiceTemplates: boolean; inferencePriorityField?: boolean }) =>
   cy.interceptOdh('GET /api/config', mockDashboardConfig({ modelAsService: true, ...flags }));
@@ -51,6 +55,28 @@ describe('MaaS governance service templates tab', () => {
     });
     cy.url().should('include', '/maas/maas-governance/service-templates');
     serviceTemplatesTab.findRows().should('have.length', 3);
+  });
+
+  it('should show every tab when there are templates but no subscriptions, policies or models', () => {
+    interceptMaasGovernanceData(
+      mockSubscriptionFormData({ groups: [], modelRefs: [], subscriptions: [], policies: [] }),
+    );
+    serviceTemplatesTab.visit();
+    serviceTemplatesTab.findRows().should('have.length', 3);
+
+    maasGovernancePage.findOverviewTab().click();
+    maasGovernancePage.findOverviewEmptyState().should('exist');
+    maasGovernancePage.findCreateSubscriptionButton().should('exist');
+    maasGovernancePage.findCreateAuthPolicyButton().should('exist');
+    cy.testA11y();
+
+    maasGovernancePage.findSubscriptionsTab().click();
+    maasGovernancePage.findSubscriptionsEmptyState().should('exist');
+    maasGovernancePage.findCreateSubscriptionButton().should('exist');
+
+    maasGovernancePage.findAuthPoliciesTab().click();
+    maasGovernancePage.findAuthPoliciesEmptyState().should('exist');
+    maasGovernancePage.findCreateAuthPolicyButton().should('exist');
   });
 
   it('should show name, model, status, token limits and inference priority', () => {
