@@ -80,6 +80,16 @@ describe('API Keys Page', () => {
     cy.wait('@initialSearch');
   });
 
+  it('should not send a tenant header from the API keys page', () => {
+    cy.intercept('POST', '/maas/api/v1/api-keys/search', (request) => {
+      expect(request.headers).not.to.have.property('x-maas-tenant');
+      request.reply(mockSearchResponse(mockAPIKeys(), mockSubscriptionDetails));
+    }).as('apiKeysWithoutTenant');
+
+    apiKeysPage.visit();
+    cy.wait('@apiKeysWithoutTenant');
+  });
+
   it('should display the API keys table page with active and expired keys on initial load', () => {
     apiKeysPage.findTitle().should('contain.text', 'API keys');
     cy.contains('Manage API keys used to authenticate with model endpoints.').should('exist');

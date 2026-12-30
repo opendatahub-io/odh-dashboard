@@ -77,6 +77,18 @@ describe('MaaS Auth Policies', () => {
     authPoliciesPage.visit();
   });
 
+  // TODO(RHAI-156649): Once the flag is available, test that the selected tenant is sent
+  // in x-maas-tenant with multiple tenants in the mocked discovery response.
+  it('should keep the tenant header absent while multi-tenancy is disabled', () => {
+    cy.intercept('GET', '/maas/api/v1/all-policies', (request) => {
+      expect(request.headers).not.to.have.property('x-maas-tenant');
+      request.reply({ data: mockAuthPolicies() });
+    }).as('policiesWithoutTenant');
+
+    authPoliciesPage.visit();
+    cy.wait('@policiesWithoutTenant');
+  });
+
   it('should show the empty state when there are no auth policies', () => {
     cy.interceptOdh('GET /maas/api/v1/all-policies', { data: [] });
     authPoliciesPage.visit();
