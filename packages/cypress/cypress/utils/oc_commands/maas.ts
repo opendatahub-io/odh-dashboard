@@ -1,5 +1,5 @@
 import { dump, load } from 'js-yaml';
-import { getClusterAppsDomain } from './baseCommands';
+import { applyOpenShiftYaml, getClusterAppsDomain } from './baseCommands';
 import type { CommandLineResult } from '../../types';
 import { Path } from '../../types';
 import { replacePlaceholdersInYaml } from '../../utils/yaml_files';
@@ -115,6 +115,55 @@ export const buildMaaSInferenceUrl = (
   const model = modelName.replace(/^\/+|\/+$/g, '');
   const path = apiPath.startsWith('/') ? apiPath : `/${apiPath}`;
   return `https://${host}/${ns}/${model}${path}`;
+};
+
+/** Present the real MaaS inference route as a custom endpoint within the test project. */
+export const provisionSharedModelCustomEndpoint = (
+  project: string,
+  modelProject: string,
+  modelName: string,
+): Cypress.Chainable<string> => {
+  assertValidK8sNamespace(project);
+  assertValidK8sNamespace(modelProject);
+  assertValidK8sLabel(modelName, 'model name');
+
+  return getGatewayHostForMaaS().then((gatewayHost) => {
+    if (!/^[a-z0-9.-]+$/.test(gatewayHost)) {
+      throw new Error('The MaaS gateway Route must provide a DNS hostname');
+    }
+    return cy
+      .exec(
+        `oc get configmap default-ingress-cert -n openshift-config-managed -o jsonpath='{.data.ca-bundle\\.crt}'`,
+        { log: false },
+      )
+      .then(({ stdout }) => {
+        if (!stdout.includes('-----BEGIN CERTIFICATE-----')) {
+          throw new Error('The cluster ingress CA bundle is missing');
+        }
+        const caConfigMap = dump({
+          apiVersion: 'v1',
+          kind: 'ConfigMap',
+          metadata: { name: 'shared-model-proxy-gateway-ca' },
+          data: { 'ca.crt': stdout },
+        });
+        return cy
+          .fixture('resources/shared-e2e-model/custom-endpoint-proxy.yaml', 'utf8')
+          .then((yamlContent: string) => {
+            const proxy = replacePlaceholdersInYaml(yamlContent, {
+              GATEWAY_HOST: gatewayHost,
+              MODEL_NAMESPACE: modelProject,
+              MODEL_NAME: modelName,
+            });
+            return applyOpenShiftYaml(`${caConfigMap}---\n${proxy}`, project);
+          });
+      })
+      .then(() =>
+        cy.exec(`oc -n ${project} rollout status deployment/shared-model-proxy --timeout=120s`, {
+          timeout: 135000,
+        }),
+      )
+      .then(() => `https://shared-model-proxy.${project}.svc:8443/v1`);
+  });
 };
 
 const ocGetIndicatesResourceNotFound = (result: Cypress.Exec): boolean => {

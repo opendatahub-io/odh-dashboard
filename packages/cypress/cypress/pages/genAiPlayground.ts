@@ -80,8 +80,14 @@ class GenAiPlayground {
     cy.url().should('include', `/gen-ai-studio/assets/${projectName}`);
   }
 
-  navigateToPlaygroundWithCustomEndpoints(projectName: string) {
-    const playgroundUrl = `/gen-ai-studio/playground/${projectName}?${GEN_AI_CUSTOM_ENDPOINTS_FLAG}`;
+  navigateToPlaygroundWithCustomEndpoints(
+    projectName: string,
+    options?: { disablePreviewOptions?: boolean },
+  ) {
+    const previewFlags = options?.disablePreviewOptions
+      ? ',guardrails=false,externalVectorStores=false'
+      : '';
+    const playgroundUrl = `/gen-ai-studio/playground/${projectName}?${GEN_AI_CUSTOM_ENDPOINTS_FLAG}${previewFlags}`;
     cy.visit(playgroundUrl);
     cy.findByTestId('chatbot-message-bar', { timeout: 120000 }).should('be.visible');
   }
@@ -587,12 +593,16 @@ class GenAiPlayground {
     return cy.findByTestId(`uploaded-file-name-${fileName}`, options);
   }
 
-  findFileSearchResults(options?: { timeout?: number }) {
-    return cy.findByTestId('file-search-results', options);
-  }
-
   findFileSearchResultsToggle() {
     return cy.findByTestId('file-search-results-toggle');
+  }
+
+  findFileSearchGroupToggle(groupIndex: number) {
+    return cy.findByTestId(`file-search-group-${groupIndex}-toggle`);
+  }
+
+  findFileSearchChunkText(groupIndex: number, chunkIndex: number) {
+    return cy.findByTestId(`file-search-group-${groupIndex}-chunk-${chunkIndex}-text`);
   }
 
   // Guardrails methods
