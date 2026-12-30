@@ -6,7 +6,7 @@ import type {
 } from '@odh-dashboard/k8s-core';
 import { OdhDocument, OdhDocumentType } from '#~/types';
 import { AcceleratorProfileKind } from '#~/k8sTypes';
-import { CATEGORY_ANNOTATION, DASHBOARD_MAIN_CONTAINER_ID, ODH_PRODUCT_NAME } from './const';
+import { CATEGORY_ANNOTATION, DASHBOARD_MAIN_CONTAINER_ID, PRODUCT_IDENTITY_NAME } from './const';
 
 export const makeCardVisible = (id: string): void => {
   setTimeout(() => {
@@ -125,7 +125,7 @@ export const matchesSearch = (odhDoc: OdhDocument, filterText: string): boolean 
 
 export const isRedHatSupported = (app: OdhApplication): boolean => {
   const support = (app.spec.support || '').toLowerCase();
-  return support === ODH_PRODUCT_NAME || support === 'redhat' || support === 'red hat';
+  return support === PRODUCT_IDENTITY_NAME || support === 'redhat' || support === 'red hat';
 };
 
 export const getHourAndMinuteByTimeout = (timeout: number): { hour: number; minute: number } => {

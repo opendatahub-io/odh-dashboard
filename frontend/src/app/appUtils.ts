@@ -1,4 +1,5 @@
-import { DEV_MODE } from '#~/utilities/const';
+import { getBrandLogo, PAGE_BRANDING } from '@odh-dashboard/ui-core/utilities/branding';
+import { DEV_MODE, ODH_LOGO, ODH_LOGO_DARK } from '#~/utilities/const';
 
 export const logout = (): void => {
   if (DEV_MODE) {
@@ -9,3 +10,8 @@ export const logout = (): void => {
   }
   window.location.href = '/oauth2/sign_out';
 };
+
+/** The dashboard's logo for the theme: the brand's when the page has one, else the build's. */
+export const getDashboardLogoSrc = (theme: string): string =>
+  getBrandLogo(PAGE_BRANDING, theme) ??
+  `${window.location.origin}/images/${theme !== 'dark' ? ODH_LOGO : ODH_LOGO_DARK}`;

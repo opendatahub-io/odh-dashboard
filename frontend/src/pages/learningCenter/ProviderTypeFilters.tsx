@@ -4,7 +4,7 @@ import { FilterSidePanelCategory } from '@patternfly/react-catalog-view-extensio
 import { OdhDocument } from '#~/types';
 import FilterSidePanelCategoryItem from '#~/components/FilterSidePanelCategoryItem';
 import { removeQueryArgument, setQueryArgument } from '#~/utilities/router';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import { PROVIDER_TYPE_FILTER_KEY } from './const';
 import { useQueryFilters } from './useQueryFilters';
 
@@ -69,7 +69,7 @@ const ProviderTypeFilters: React.FC<ProviderTypeFiltersProps> = ({ docApps, cate
     >
       {Object.keys(providerTypes)
         .toSorted((a, b) => {
-          if (a.toLowerCase().includes(`${ODH_PRODUCT_NAME}`)) {
+          if (a.toLowerCase().includes(`${PRODUCT_IDENTITY_NAME}`)) {
             return -1;
           }
           return a.localeCompare(b);

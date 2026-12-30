@@ -24,6 +24,18 @@ export class AboutDialog {
     return cy.get(`img[alt*="${altText}"]`);
   }
 
+  findDialog(): Chainable<JQuery<HTMLElement>> {
+    return cy.findByRole('dialog');
+  }
+
+  findLogo(name: string): Chainable<JQuery<HTMLElement>> {
+    return this.findDialog().findByRole('img', { name });
+  }
+
+  findHeading(name: string): Chainable<JQuery<HTMLElement>> {
+    return this.findDialog().findByRole('heading', { name });
+  }
+
   findProductName(): Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('about-product-name');
   }

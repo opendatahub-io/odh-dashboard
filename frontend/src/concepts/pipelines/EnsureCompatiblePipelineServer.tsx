@@ -10,7 +10,7 @@ import {
 import { ExclamationTriangleIcon } from '@patternfly/react-icons';
 import ExternalLink from '#~/components/ExternalLink';
 import NoPipelineServer from '#~/concepts/pipelines/NoPipelineServer';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import { DeleteServerModal, usePipelinesAPI } from './context';
 
 const DOCS_LINK =
@@ -53,8 +53,8 @@ const EnsureCompatiblePipelineServer: React.FC<EnsureCompatiblePipelineServerPro
             <EmptyStateBody>
               <p>
                 This project contains v1 pipeline resources, which are no longer supported or
-                managed by {ODH_PRODUCT_NAME}. To proceed, back up your pipelines data, delete the
-                pipeline server, then create a new one. Alternatively, create a new project and
+                managed by {PRODUCT_IDENTITY_NAME}. To proceed, back up your pipelines data, delete
+                the pipeline server, then create a new one. Alternatively, create a new project and
                 pipeline server. <ExternalLink text="View the documentation" to={DOCS_LINK} /> to
                 learn more about the migration process, server deletion, supported versions, and
                 data recovery.

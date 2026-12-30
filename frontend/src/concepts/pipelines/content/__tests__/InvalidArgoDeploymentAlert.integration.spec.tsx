@@ -20,7 +20,7 @@ jest.mock('#~/concepts/pipelines/content/PipelineMigrationNoteLinks', () => ({
 }));
 
 jest.mock('#~/utilities/const', () => ({
-  ODH_PRODUCT_NAME: 'OpenShift AI',
+  PRODUCT_IDENTITY_NAME: 'OpenShift AI',
 }));
 
 const mockUseBrowserStorage = jest.mocked(useBrowserStorage);

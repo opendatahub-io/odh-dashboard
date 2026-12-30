@@ -25,7 +25,7 @@ import { getLaunchStatus, launchQuickStart } from '#~/utilities/quickStartUtils'
 import EnableModal from '#~/pages/exploreApplication/EnableModal';
 import { removeComponent } from '#~/services/componentsServices';
 import { addNotification, forceComponentsUpdate } from '#~/redux/actions/actions';
-import { ODH_PRODUCT_NAME } from '#~/utilities/const';
+import { PRODUCT_IDENTITY_NAME } from '#~/utilities/const';
 import { useAppContext } from '#~/app/AppContext';
 import { useAppDispatch } from '#~/redux/hooks';
 import { isInternalRouteIntegrationsApp } from '#~/utilities/utils';
@@ -352,7 +352,7 @@ const OdhAppCard: React.FC<OdhAppCardProps> = ({ odhApp }) => {
       <CardBody>
         {!dashboardConfig.spec.dashboardConfig.disableISVBadges &&
         odhApp.spec.category &&
-        odhApp.spec.support !== ODH_PRODUCT_NAME ? (
+        odhApp.spec.support !== PRODUCT_IDENTITY_NAME ? (
           <div className="odh-card__partner-badge-container">
             <span className="odh-card__partner-badge" data-testid="partner-badge">
               <Label variant="outline">{odhApp.spec.category}</Label>

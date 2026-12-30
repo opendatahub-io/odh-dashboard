@@ -28,6 +28,14 @@ class AppChrome {
     return this.findProjectSelectorDialog().findByTestId('create-project');
   }
 
+  findMastheadLogo() {
+    return cy.findByTestId('masthead-brand-logo');
+  }
+
+  findPageBrandingBlock() {
+    return cy.get('script#branding-json');
+  }
+
   findNavToggle() {
     return cy.get('#page-nav-toggle');
   }

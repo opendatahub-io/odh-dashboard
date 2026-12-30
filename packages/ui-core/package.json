@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./utilities": "./src/utilities/index.ts",
+    "./utilities/branding": "./src/utilities/branding.ts",
     "./utilities/const": "./src/utilities/const.ts",
     "./utilities/featureFlagUtils": "./src/utilities/featureFlagUtils.ts",
     "./utilities/string": "./src/utilities/string.ts",
@@ -117,7 +118,8 @@
     "./utilities/clusterQueueUtils": "./src/utilities/clusterQueueUtils.ts",
     "./hooks/useAssignedFlavor": "./src/hooks/useAssignedFlavor.ts",
     "./hooks/useClusterQueue": "./src/hooks/useClusterQueue.ts",
-    "./utilities/axios": "./src/utilities/axios.ts"
+    "./utilities/axios": "./src/utilities/axios.ts",
+    "./__mocks__/mockPageBranding": "./src/__mocks__/mockPageBranding.ts"
   },
   "module-federation-shared": [
     "./context/HardwareProfilesContext",

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import type { OdhApplication } from '@odh-dashboard/k8s-core';
+import * as uiCoreConst from '@odh-dashboard/ui-core/utilities/const';
 import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashboardConfig';
 import { mockComponents } from '#~/__mocks__/mockComponents';
 import { useAppContext } from '#~/app/AppContext';
@@ -105,6 +106,20 @@ describe('OdhAppCard', () => {
     renderCard(externalApp({ isEnabled: false }));
     expect(screen.getByTestId('card rhoai')).not.toHaveClass('pf-m-disabled');
   });
+
+  it.each([
+    { support: 'Build Product', badges: 0 },
+    { support: 'Acme AI', badges: 1 },
+  ])(
+    'should compare the support "$support" with the build\'s name on a branded page',
+    ({ support, badges }) => {
+      jest.replaceProperty(uiCoreConst, 'ODH_PRODUCT_NAME', 'Acme AI');
+      jest.replaceProperty(uiCoreConst, 'PRODUCT_IDENTITY_NAME', 'Build Product');
+      renderCard(externalApp({ category: 'Partner managed', support }));
+      expect(screen.queryAllByTestId('partner-badge')).toHaveLength(badges);
+      jest.restoreAllMocks();
+    },
+  );
 
   it('should render an external launch link when the app is available', () => {
     renderCard(externalApp());

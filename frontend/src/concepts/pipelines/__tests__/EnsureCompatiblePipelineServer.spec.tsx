@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
+import * as uiCoreConst from '@odh-dashboard/ui-core/utilities/const';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import EnsureCompatiblePipelineServer from '#~/concepts/pipelines/EnsureCompatiblePipelineServer';
 
@@ -72,6 +73,8 @@ describe('EnsureCompatiblePipelineServer', () => {
   });
 
   it('should render incompatible server error when server is not compatible', () => {
+    jest.replaceProperty(uiCoreConst, 'ODH_PRODUCT_NAME', 'Acme AI');
+    jest.replaceProperty(uiCoreConst, 'PRODUCT_IDENTITY_NAME', 'Build Product');
     mockPipelinesAPI({ installed: true, compatible: false });
     render(
       <MemoryRouter>
@@ -84,6 +87,10 @@ describe('EnsureCompatiblePipelineServer', () => {
     expect(
       screen.getByText('Unsupported pipeline and pipeline server version'),
     ).toBeInTheDocument();
+    expect(
+      screen.getByText(/no longer supported or managed by Build Product\./),
+    ).toBeInTheDocument();
     expect(screen.queryByText('Pipeline content')).not.toBeInTheDocument();
+    jest.restoreAllMocks();
   });
 });
