@@ -192,6 +192,21 @@ const getEvalHubServiceIdentity = (
         }),
     );
 
+const pollEvalHubTenantResource = (
+  tenantNamespace: string,
+  resourceArgs: string,
+  filter: string,
+  description: string,
+  jqArgs = '',
+): Cypress.Chainable<Cypress.Exec> =>
+  // jq 1.6 can exit successfully on empty input, so check the oc read before running jq.
+  pollUntilSuccess(
+    `resourceJson=$(oc -n ${tenantNamespace} get ${resourceArgs} -o json) && ` +
+      `test -n "$resourceJson" && printf '%s' "$resourceJson" | jq -e ${jqArgs} '${filter}'`,
+    description,
+    { maxAttempts: 30, pollIntervalMs: 2000 },
+  );
+
 const waitForExpectedEvalHubDiscovery = (
   tenantNamespace: string,
   expectedInstance: EvalHubInstance,
@@ -205,10 +220,10 @@ const waitForExpectedEvalHubDiscovery = (
   const shortHost = `${expectedName}.${expectedNamespace}.svc`;
   const fullHost = `${shortHost}.cluster.local`;
 
-  return pollUntilSuccess(
-    `oc -n ${tenantNamespace} get configmap ${EVALHUB_DISCOVERY_CONFIGMAP} -o json | ` +
-      `jq -e --arg key "${expectedKey}" --arg shortHost "${shortHost}" --arg fullHost "${fullHost}" '` +
-      '(.data // {}) as $data | ' +
+  return pollEvalHubTenantResource(
+    tenantNamespace,
+    `configmap ${EVALHUB_DISCOVERY_CONFIGMAP}`,
+    '(.data // {}) as $data | ' +
       '([$data | to_entries[] | select(.key | endswith(".url")) | select(.value != null and .value != "")] ' +
       '| sort_by(.key) | .[0] // {key: "service-url", value: ($data["service-url"] // "")}) as $selected | ' +
       '(($selected.key == $key) or ($selected.key == "service-url")) and ' +
@@ -216,10 +231,9 @@ const waitForExpectedEvalHubDiscovery = (
       'if startswith("https://") then ltrimstr("https://") ' +
       'elif startswith("http://") then ltrimstr("http://") else "" end | ' +
       'split("/")[0] | split(":")[0]) as $host | ' +
-      '($host == $shortHost or $host == $fullHost))' +
-      "'",
+      '($host == $shortHost or $host == $fullHost))',
     `tenant discovery to select EvalHub ${expectedNamespace}/${expectedName}`,
-    { maxAttempts: 30, pollIntervalMs: 2000 },
+    `--arg key "${expectedKey}" --arg shortHost "${shortHost}" --arg fullHost "${fullHost}"`,
   );
 };
 
@@ -291,26 +305,26 @@ const waitForEvalHubTenantResources = (
   const serviceCAConfigMapName = `${serviceIdentity.serviceName}-service-ca`;
   const instanceDescription = `${serviceIdentity.serviceNamespace}/${serviceIdentity.serviceName}`;
 
-  return pollUntilSuccess(
-    `oc -n ${tenantNamespace} get serviceaccounts -l '${jobResourceSelector}' -o json | ` +
-      "jq -e '.items | length > 0'",
+  return pollEvalHubTenantResource(
+    tenantNamespace,
+    `serviceaccounts -l '${jobResourceSelector}'`,
+    '.items | length > 0',
     `operator-provisioned Job ServiceAccount for EvalHub ${instanceDescription}`,
-    { maxAttempts: 30, pollIntervalMs: 2000 },
   )
     .then(() =>
-      pollUntilSuccess(
-        `oc -n ${tenantNamespace} get configmap ${serviceCAConfigMapName} -o json | ` +
-          'jq -e \'.metadata.annotations["service.beta.openshift.io/inject-cabundle"] == "true"\'',
+      pollEvalHubTenantResource(
+        tenantNamespace,
+        `configmap ${serviceCAConfigMapName}`,
+        '.metadata.annotations["service.beta.openshift.io/inject-cabundle"] == "true"',
         `operator-provisioned service CA ConfigMap for EvalHub ${instanceDescription}`,
-        { maxAttempts: 30, pollIntervalMs: 2000 },
       ),
     )
     .then(() =>
-      pollUntilSuccess(
-        `oc -n ${tenantNamespace} get roles -l '${jobResourceSelector}' -o json | ` +
-          'jq -e \'[.items[]?.rules[]?.resources[]? | select(. == "status-events")] | length > 0\'',
+      pollEvalHubTenantResource(
+        tenantNamespace,
+        `roles -l '${jobResourceSelector}'`,
+        '[.items[]?.rules[]?.resources[]? | select(. == "status-events")] | length > 0',
         `operator-provisioned status-events Role for EvalHub ${instanceDescription}`,
-        { maxAttempts: 30, pollIntervalMs: 2000 },
       ),
     );
 };
