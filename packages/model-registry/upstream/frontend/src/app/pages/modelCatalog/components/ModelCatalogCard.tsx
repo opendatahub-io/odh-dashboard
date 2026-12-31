@@ -15,7 +15,7 @@ import {
 import { CheckCircleIcon } from '@patternfly/react-icons';
 import { Link } from 'react-router-dom';
 import { CatalogModel, CatalogSource } from '~/app/modelCatalogTypes';
-import { catalogModelDetailsFromModel } from '~/app/routes/modelCatalog/catalogModel';
+import { catalogModelDetailsTabFromModel } from '~/app/routes/modelCatalog/catalogModel';
 import { getLabels, getValueLabels } from '~/app/pages/modelRegistry/screens/utils';
 import {
   isModelValidated,
@@ -26,9 +26,14 @@ import {
 import {
   MODEL_CATALOG_POPOVER_MESSAGES,
   CATALOG_VALUE_LABEL_KEYS,
+  ModelDetailsTab,
 } from '~/concepts/modelCatalog/const';
 import { useUserInteraction } from '~/concepts/userInteraction';
-import { MODEL_CATALOG_EVENTS } from '~/app/pages/modelCatalog/tracking';
+import { ModelCatalogContext } from '~/app/context/modelCatalog/ModelCatalogContext';
+import {
+  MODEL_CATALOG_EVENTS,
+  buildModelCatalogDetailsNavigationState,
+} from '~/app/pages/modelCatalog/tracking';
 import {
   getModelCatalogIsAccessGranted,
   getModelCatalogTrackingHfAccessType,
@@ -51,6 +56,17 @@ const ModelCatalogCard: React.FC<ModelCatalogCardProps> = ({ model, source }) =>
   const isRedHat = isRedHatModel(model);
   const accessLabelVariant = getHfAccessLabelVariant(model);
   const { trackSimpleEvent } = useUserInteraction();
+  const { filters, performanceViewEnabled, getPerformanceFilterDefaultValue } =
+    React.useContext(ModelCatalogContext);
+
+  const cardNameDetailsNavigationState = React.useMemo(
+    () =>
+      buildModelCatalogDetailsNavigationState('cardName', filters, {
+        performanceViewEnabled,
+        getPerformanceFilterDefaultValue,
+      }),
+    [filters, performanceViewEnabled, getPerformanceFilterDefaultValue],
+  );
 
   const handleValidatedLabelClicked = React.useCallback(() => {
     trackSimpleEvent(MODEL_CATALOG_EVENTS.VALIDATED_LABEL_CLICKED, {
@@ -126,7 +142,8 @@ const ModelCatalogCard: React.FC<ModelCatalogCardProps> = ({ model, source }) =>
         </Flex>
         <CardTitle>
           <Link
-            to={catalogModelDetailsFromModel(model.name, source?.id)}
+            to={catalogModelDetailsTabFromModel(ModelDetailsTab.OVERVIEW, model.name, source?.id)}
+            state={cardNameDetailsNavigationState}
             onClick={handleModelSelected}
           >
             <Button
