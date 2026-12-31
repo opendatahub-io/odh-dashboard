@@ -7,6 +7,17 @@ import {
 } from 'mod-arch-core';
 import { McpDeploymentList } from '~/odh/types/mcpDeploymentTypes';
 
+const parseDeleteBody = (body: unknown): unknown => {
+  if (typeof body !== 'string' || body.trim() === '') {
+    return body;
+  }
+  try {
+    return JSON.parse(body);
+  } catch {
+    return body;
+  }
+};
+
 export const deleteMcpDeployment =
   (hostPath: string, queryParams: Record<string, unknown> = {}) =>
   (opts: APIOptions, name: string): Promise<void> =>
@@ -14,7 +25,7 @@ export const deleteMcpDeployment =
       restDELETE(hostPath, `/mcp_deployments/${name}`, {}, queryParams, {
         ...opts,
         parseJSON: false,
-      }),
+      }).then(parseDeleteBody),
     ).then(() => undefined);
 
 export const getListMcpDeployments =

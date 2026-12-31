@@ -134,6 +134,32 @@ describe('MCP server deployment delete', () => {
     modal.shouldNotExist();
   });
 
+  it('should show the server error and keep the deployment when deletion is denied', () => {
+    const message = 'ValidatingAdmissionPolicy deny-mcp-delete denied request';
+    cy.intercept('DELETE', `${MCP_DEPLOYMENTS_BFF}/kubernetes-mcp*`, {
+      statusCode: 400,
+      body: { error: { code: '400', message } },
+    }).as('deleteMcpDeploymentDenied');
+
+    mcpDeploymentsPage.visit('mcp-servers');
+
+    mcpDeploymentsPage.findTableRows().should('have.length', 2);
+    mcpDeploymentsPage.getRow('kubernetes-mcp').findKebabAction('Delete').click();
+
+    const modal = mcpDeploymentsPage.findDeleteModal();
+    modal.shouldBeVisible();
+    modal.findInput().type('kubernetes-mcp');
+    modal.findSubmitButton().should('be.enabled').click();
+
+    cy.wait('@deleteMcpDeploymentDenied');
+
+    modal.shouldBeVisible();
+    modal.findErrorAlert().should('be.visible').and('contain.text', message);
+    modal.findSubmitButton().should('be.enabled');
+    mcpDeploymentsPage.findTableRows().should('have.length', 2);
+    cy.testA11y();
+  });
+
   it('should show an inline error when deletion fails and keep the modal open', () => {
     cy.intercept('DELETE', `${MCP_DEPLOYMENTS_BFF}/kubernetes-mcp*`, {
       forceNetworkError: true,

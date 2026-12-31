@@ -137,22 +137,21 @@ describe('DeleteMcpDeploymentModal', () => {
     resolveDelete();
   });
 
-  it('should surface deletion failure via inline alert', async () => {
+  it('should show the server error and allow retrying without closing the modal', async () => {
     const user = userEvent.setup();
-    deleteMcpDeploymentMock.mockReturnValue(() =>
-      Promise.reject(new Error('Internal server error')),
-    );
-    renderModal();
+    const message = 'admission webhook denied the request';
+    deleteMcpDeploymentMock.mockReturnValue(() => Promise.reject(new Error(message)));
+    const { onClose } = renderModal();
 
     await user.type(screen.getByTestId('delete-modal-input'), 'kubernetes-mcp');
     fireEvent.click(screen.getByTestId('delete-modal-confirm-button'));
 
-    await waitFor(() =>
-      expect(screen.getByTestId('delete-modal-error-message-alert')).toBeInTheDocument(),
+    expect(await screen.findByTestId('delete-modal-error-message-alert')).toHaveTextContent(
+      message,
     );
-    expect(screen.getByTestId('delete-modal-error-message-alert').textContent).toContain(
-      'Internal server error',
-    );
+    expect(screen.getByTestId('delete-mcp-deployment-modal')).toBeVisible();
+    expect(screen.getByTestId('delete-modal-confirm-button')).toBeEnabled();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('should not call onClose when deletion fails', async () => {
