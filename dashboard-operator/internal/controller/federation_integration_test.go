@@ -4,6 +4,7 @@ package controller_test
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -61,6 +62,13 @@ func TestIntegration_AddInterBFFParams(t *testing.T) {
 	genAiParams := readParamsEnv(t, filepath.Join(manifests, "modules", "gen-ai", "params.env"))
 	assert.Equal(t, "odh-dashboard-maas-ui", genAiParams["BFF_MAAS_SERVICE_NAME"])
 	assert.Equal(t, "8243", genAiParams["BFF_MAAS_SERVICE_PORT"])
+	genAiDeployments := listDeployments(t, "gen-ai")
+	require.Len(t, genAiDeployments, 1)
+	enabledHash := genAiDeployments[0].Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, enabledHash)
+	maasDeployments := listDeployments(t, "maas")
+	require.Len(t, maasDeployments, 1)
+	assert.NotContains(t, maasDeployments[0].Spec.Template.Annotations, ctrlpkg.InterBFFHashAnnotation)
 
 	// maas has no inter-BFF dependency — no BFF_MAAS_* keys should be written.
 	maasParams := readParamsEnv(t, filepath.Join(manifests, "modules", "maas", "params.env"))
@@ -81,6 +89,9 @@ func TestIntegration_AddInterBFFParams(t *testing.T) {
 		"stale maas coordinates should be removed once maas is disabled")
 	assert.NotContains(t, genAiParams, "BFF_MAAS_SERVICE_PORT",
 		"stale maas coordinates should be removed once maas is disabled")
+	genAiDeployments = listDeployments(t, "gen-ai")
+	require.Len(t, genAiDeployments, 1)
+	assert.NotEqual(t, enabledHash, genAiDeployments[0].Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation])
 }
 
 func createTestDSC(t *testing.T, state string) *unstructured.Unstructured {
@@ -93,6 +104,105 @@ func createTestDSC(t *testing.T, state string) *unstructured.Unstructured {
 	require.NoError(t, k8sClient.Create(context.Background(), dsc))
 	t.Cleanup(func() { require.NoError(t, k8sClient.Delete(context.Background(), dsc)) })
 	return dsc
+}
+
+// TestIntegration_InterBFFConfigHash_RollsDCHWhenDataRegistryChanges verifies
+// the DCH pod template carries an inter-BFF config hash that changes when the
+// Data Registry module is enabled or disabled, so the running pod is rolled to
+// pick up the new service coordinates.
+func TestIntegration_InterBFFConfigHash_RollsDCHWhenDataRegistryChanges(t *testing.T) {
+	manifests := createIntegrationManifests(t, []string{"data-connect-hub", "data-registry"})
+	// Exercise the production env references together with the params ConfigMap
+	// and SSA pod-template annotation. Envtest does not run a kubelet or pods.
+	deploymentManifest, err := os.ReadFile(filepath.Join("..", "..", "..", "manifests", "modules", "data-connect-hub", "deployment.yaml"))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(manifests, "modules", "data-connect-hub", "deployment.yaml"), deploymentManifest, 0644))
+	r := newManifestReconciler(manifests)
+
+	dashboard := newDashboard(v1alpha1.DashboardSpec{
+		Gateway: &v1alpha1.GatewaySpec{Domain: "test.example.com"},
+		Modules: disableAllModulesExcept("dataConnectHub", "dataRegistry"),
+		Components: map[string]v1alpha1.ComponentAvailability{
+			"dataRegistry": {ManagementState: "Managed"},
+		},
+	})
+	ctx := context.Background()
+	require.NoError(t, k8sClient.Create(ctx, dashboard))
+	t.Cleanup(func() {
+		deleteDashboard(t)
+		cleanupModuleResources(t)
+	})
+
+	reconcile(t, r)
+	reconcile(t, r)
+
+	assertCoordinates := func(configured bool) appsv1.Deployment {
+		t.Helper()
+		deployments := listDeployments(t, "data-connect-hub")
+		require.Len(t, deployments, 1)
+		var params corev1.ConfigMap
+		require.NoError(t, k8sClient.Get(ctx, types.NamespacedName{
+			Namespace: integrationNamespace, Name: "data-connect-hub-params",
+		}, &params))
+		for key, expected := range map[string]string{
+			"BFF_DATA_REGISTRY_SERVICE_NAME": "odh-dashboard-data-registry-ui",
+			"BFF_DATA_REGISTRY_SERVICE_PORT": "9143",
+		} {
+			if configured {
+				assert.Equal(t, expected, params.Data[key])
+			} else {
+				assert.NotContains(t, params.Data, key)
+			}
+			var ref *corev1.ConfigMapKeySelector
+			for _, env := range deployments[0].Spec.Template.Spec.Containers[0].Env {
+				if env.Name == key && env.ValueFrom != nil {
+					ref = env.ValueFrom.ConfigMapKeyRef
+				}
+			}
+			require.NotNil(t, ref, "deployment must consume %s", key)
+			assert.Equal(t, params.Name, ref.Name)
+			assert.Equal(t, key, ref.Key)
+			require.NotNil(t, ref.Optional)
+			assert.True(t, *ref.Optional)
+		}
+		return deployments[0]
+	}
+
+	enabledDeployment := assertCoordinates(true)
+	enabledHash := enabledDeployment.Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, enabledHash)
+	reconcile(t, r)
+	stableDeployment := assertCoordinates(true)
+	assert.Equal(t, enabledDeployment.Generation, stableDeployment.Generation)
+	assert.Equal(t, enabledHash, stableDeployment.Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation])
+
+	dashboard = getDashboard(t)
+	dashboard.Spec.Components = map[string]v1alpha1.ComponentAvailability{
+		"dataRegistry": {ManagementState: "Removed"},
+	}
+	require.NoError(t, k8sClient.Update(ctx, dashboard))
+	reconcile(t, r)
+	reconcile(t, r)
+
+	disabledDeployment := assertCoordinates(false)
+	disabledHash := disabledDeployment.Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, disabledHash)
+	assert.NotEqual(t, enabledHash, disabledHash)
+	assert.Greater(t, disabledDeployment.Generation, stableDeployment.Generation)
+
+	dashboard = getDashboard(t)
+	dashboard.Spec.Components = map[string]v1alpha1.ComponentAvailability{
+		"dataRegistry": {ManagementState: "Managed"},
+	}
+	require.NoError(t, k8sClient.Update(ctx, dashboard))
+	reconcile(t, r)
+	reconcile(t, r)
+
+	reenabledDeployment := assertCoordinates(true)
+	reenabledHash := reenabledDeployment.Spec.Template.Annotations[ctrlpkg.InterBFFHashAnnotation]
+	require.NotEmpty(t, reenabledHash)
+	assert.NotEqual(t, disabledHash, reenabledHash)
+	assert.Equal(t, enabledHash, reenabledHash)
 }
 
 // TestIntegration_FederationConfigMap_AllModulesEnabled verifies that with all

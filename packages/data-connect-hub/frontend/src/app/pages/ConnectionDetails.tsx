@@ -46,9 +46,12 @@ import {
 import { updateConnection, verifyConnection } from '~/app/api/dch';
 import ApplicationsPage from '~/app/components/ApplicationsPage';
 import ConnectionDeleteModal from '~/app/components/ConnectionDeleteModal';
+import ConnectedAssetsCard from '~/app/components/ConnectedAssetsCard';
 import EditConnectionWizard from '~/app/components/EditConnectionWizard';
 import RelativeTimestamp from '~/app/components/RelativeTimestamp';
 import { useConnection } from '~/app/hooks/useConnection';
+import { useConnectionAssets } from '~/app/hooks/useConnectionAssets';
+import { useDataRegistry } from '~/app/hooks/useDataRegistry';
 import { useConnectionType } from '~/app/hooks/useConnectionType';
 import { useNamespaces } from '~/app/hooks/useNamespaces';
 import { useConnectionAccess } from '~/app/hooks/useConnectionAccess';
@@ -116,6 +119,12 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
     !canReadTypes;
   const [namespaces] = useNamespaces();
   const [connection, loaded, loadError, refresh] = useConnection(namespace, connectionId);
+  const dataRegistryEnabled = useDataRegistry();
+  const [assets, assetsLoaded, assetsError] = useConnectionAssets(
+    namespace,
+    connectionId,
+    dataRegistryEnabled && loaded && Boolean(connection),
+  );
   const [verifying, setVerifying] = React.useState(false);
   const isEditDisabledByVerification = verifying;
   const [verificationError, setVerificationError] = React.useState<Error>();
@@ -454,68 +463,84 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
             </Stack>
           </GridItem>
           <GridItem lg={4} md={12}>
-            <Card data-testid="connection-verification-card">
-              <CardTitle>Verification status</CardTitle>
-              <CardBody>
-                <DescriptionList isCompact>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>Status</DescriptionListTerm>
-                    <DescriptionListDescription data-testid="connection-status-label">
-                      {verifying ? (
-                        <Label
-                          color="blue"
-                          variant="outline"
-                          icon={<InProgressIcon color={InfoIconColor.var} className="ai-u-spin" />}
-                        >
-                          Verifying
-                        </Label>
-                      ) : testedConnection && !isStaleVerification ? (
-                        <Label
-                          variant="outline"
-                          status={statusVariant[testedConnection.status.state]}
-                        >
-                          {testedConnection.status.state === 'ready' ? 'Verified' : 'Failed'}
-                        </Label>
-                      ) : (
-                        <Label variant="outline" color="grey">
-                          Unverified
-                        </Label>
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                  <DescriptionListGroup>
-                    <DescriptionListTerm>Last tested</DescriptionListTerm>
-                    <DescriptionListDescription data-testid="connection-last-tested">
-                      {testedConnection?.status.updated_at && !isStaleVerification ? (
-                        <RelativeTimestamp datetime={testedConnection.status.updated_at} />
-                      ) : (
-                        '-'
-                      )}
-                    </DescriptionListDescription>
-                  </DescriptionListGroup>
-                </DescriptionList>
-              </CardBody>
-              <CardBody>
-                {isVerifyAccessDisabled ? (
-                  <Tooltip
-                    content={
-                      verifyAccessLoaded
-                        ? getConnectionAccessTooltip('create')
-                        : 'Checking access...'
-                    }
-                  >
-                    {verifyButton}
-                  </Tooltip>
-                ) : (
-                  verifyButton
-                )}
-                {verificationError && (
-                  <HelperText>
-                    <HelperTextItem variant="error">{verificationError.message}</HelperTextItem>
-                  </HelperText>
-                )}
-              </CardBody>
-            </Card>
+            <Stack hasGutter>
+              <StackItem>
+                <Card data-testid="connection-verification-card">
+                  <CardTitle>Verification status</CardTitle>
+                  <CardBody>
+                    <DescriptionList isCompact>
+                      <DescriptionListGroup>
+                        <DescriptionListTerm>Status</DescriptionListTerm>
+                        <DescriptionListDescription data-testid="connection-status-label">
+                          {verifying ? (
+                            <Label
+                              color="blue"
+                              variant="outline"
+                              icon={
+                                <InProgressIcon color={InfoIconColor.var} className="ai-u-spin" />
+                              }
+                            >
+                              Verifying
+                            </Label>
+                          ) : testedConnection && !isStaleVerification ? (
+                            <Label
+                              variant="outline"
+                              status={statusVariant[testedConnection.status.state]}
+                            >
+                              {testedConnection.status.state === 'ready' ? 'Verified' : 'Failed'}
+                            </Label>
+                          ) : (
+                            <Label variant="outline" color="grey">
+                              Unverified
+                            </Label>
+                          )}
+                        </DescriptionListDescription>
+                      </DescriptionListGroup>
+                      <DescriptionListGroup>
+                        <DescriptionListTerm>Last tested</DescriptionListTerm>
+                        <DescriptionListDescription data-testid="connection-last-tested">
+                          {testedConnection?.status.updated_at && !isStaleVerification ? (
+                            <RelativeTimestamp datetime={testedConnection.status.updated_at} />
+                          ) : (
+                            '-'
+                          )}
+                        </DescriptionListDescription>
+                      </DescriptionListGroup>
+                    </DescriptionList>
+                  </CardBody>
+                  <CardBody>
+                    {isVerifyAccessDisabled ? (
+                      <Tooltip
+                        content={
+                          verifyAccessLoaded
+                            ? getConnectionAccessTooltip('create')
+                            : 'Checking access...'
+                        }
+                      >
+                        {verifyButton}
+                      </Tooltip>
+                    ) : (
+                      verifyButton
+                    )}
+                    {verificationError && (
+                      <HelperText>
+                        <HelperTextItem variant="error">{verificationError.message}</HelperTextItem>
+                      </HelperText>
+                    )}
+                  </CardBody>
+                </Card>
+              </StackItem>
+              {dataRegistryEnabled && (
+                <StackItem>
+                  <ConnectedAssetsCard
+                    project={namespace}
+                    assets={assets}
+                    loaded={assetsLoaded}
+                    error={assetsError}
+                  />
+                </StackItem>
+              )}
+            </Stack>
           </GridItem>
         </Grid>
       </PageSection>
@@ -538,6 +563,7 @@ const ConnectionDetailsContent: React.FC<ConnectionDetailsContentProps> = ({ nam
           key={`${namespace}:${connection.metadata.id}`}
           connection={connection}
           namespace={namespace}
+          connectionAssets={[assets, assetsLoaded, assetsError]}
           onClose={() => setDeleteOpen(false)}
           onSuccess={() => navigate(connectionsPath, { relative: 'path', replace: true })}
         />

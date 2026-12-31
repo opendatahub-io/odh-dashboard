@@ -13,6 +13,7 @@ const (
 	BFFTargetGenAI         BFFTarget = "gen-ai"
 	BFFTargetModelRegistry BFFTarget = "model-registry"
 	BFFTargetMLflow        BFFTarget = "mlflow"
+	BFFTargetDataRegistry  BFFTarget = "data-registry"
 )
 
 // BFFServiceConfig holds configuration for connecting to a BFF service

@@ -14,6 +14,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/opendatahub-io/odh-platform-utilities/api/common"
+	"github.com/opendatahub-io/odh-platform-utilities/pkg/cluster"
 
 	v1alpha1 "github.com/opendatahub-io/odh-dashboard/dashboard-operator/api/v1alpha1"
 )
@@ -523,6 +524,53 @@ func TestModuleRegistry(t *testing.T) {
 			assert.NotEmpty(t, mod.ManifestSlug, "module must have ManifestSlug")
 		})
 	}
+}
+
+func TestAddInterBFFParamsDataConnectHub(t *testing.T) {
+	for _, platform := range []cluster.Platform{cluster.OpenDataHub, cluster.SelfManagedRhoai} {
+		t.Run(string(platform), func(t *testing.T) {
+			for _, tc := range []struct {
+				name       string
+				phase      v1alpha1.ModulePhase
+				configured bool
+			}{
+				{name: "deployed", phase: v1alpha1.ModulePhaseDeployed, configured: true},
+				{name: "degraded", phase: v1alpha1.ModulePhaseDegraded, configured: true},
+				{name: "disabled", phase: v1alpha1.ModulePhaseDisabled},
+				{name: "missing"},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					params := map[string]string{
+						"BFF_DATA_REGISTRY_SERVICE_NAME": "stale",
+						"BFF_DATA_REGISTRY_SERVICE_PORT": "9443",
+						"data-connect-hub-ui-image":      "test-image",
+					}
+					statuses := map[string]v1alpha1.ModuleStatus{}
+					if tc.phase != "" {
+						statuses["dataRegistry"] = v1alpha1.ModuleStatus{Phase: tc.phase}
+					}
+					addInterBFFParams(params, "dataConnectHub", statuses, platform)
+
+					if tc.configured {
+						assert.Equal(t, "odh-dashboard-data-registry-ui", params["BFF_DATA_REGISTRY_SERVICE_NAME"])
+						assert.Equal(t, "9143", params["BFF_DATA_REGISTRY_SERVICE_PORT"])
+					} else {
+						assert.NotContains(t, params, "BFF_DATA_REGISTRY_SERVICE_NAME")
+						assert.NotContains(t, params, "BFF_DATA_REGISTRY_SERVICE_PORT")
+					}
+					assert.Equal(t, "test-image", params["data-connect-hub-ui-image"])
+				})
+			}
+		})
+	}
+}
+
+func TestDataConnectHubInterBFFDependency(t *testing.T) {
+	deps := moduleRegistry["dataConnectHub"].InterBFFDeps
+	require.Len(t, deps, 1)
+	assert.Equal(t, "BFF_DATA_REGISTRY_SERVICE_NAME", deps[0].EnvServiceName)
+	assert.Equal(t, "BFF_DATA_REGISTRY_SERVICE_PORT", deps[0].EnvServicePort)
+	assert.Equal(t, "dataRegistry", deps[0].TargetModule)
 }
 
 func TestModuleNames(t *testing.T) {

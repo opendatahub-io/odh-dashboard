@@ -6,6 +6,7 @@ import {
   createConnection,
   deleteConnection,
   getConnection,
+  getConnectionAssets,
   getConnectionNameAvailability,
   getConnections,
   getConnectionCredentials,
@@ -678,6 +679,123 @@ describe('deleteConnection', () => {
     ).rejects.toThrow('deletion rejected');
     delete (globalThis as { fetch?: typeof fetch }).fetch;
   });
+});
+
+describe('getConnectionAssets', () => {
+  const connectionId = '550e8400-e29b-41d4-a716-446655440001';
+  const asset = {
+    uuid: '3fa85f64-5717-4562-b3fc-2c963f66afa7',
+    name: 'source-documents',
+    display_name: 'Source Documents',
+    owner: 'data-team',
+    asset_type: 'volume',
+    format: 'documents',
+    collection: 'archive',
+  };
+  const fetchMock = jest.fn<typeof fetch>();
+  const originalFetch = globalThis.fetch;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    fetchMock.mockReset();
+    mockIsModArchResponse.mockImplementation(
+      jest.requireActual<typeof import('mod-arch-core')>('mod-arch-core').isModArchResponse,
+    );
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: fetchMock });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, value: originalFetch });
+  });
+
+  it.each([
+    { assets: [] },
+    { assets: [asset] },
+    { assets: [{ ...asset, asset_type: 'table', description: 'Training data' }] },
+    { assets: [{ ...asset, description: null }] },
+  ])('should return valid asset summaries: %j', async (data) => {
+    fetchMock.mockResolvedValue(response(200, JSON.stringify({ data })));
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).resolves.toEqual(data);
+  });
+
+  it('should encode the connection and namespace and forward request options', async () => {
+    const opts = { headers: { 'X-Test': 'value' }, signal: new AbortController().signal };
+    fetchMock.mockResolvedValue(response(200, JSON.stringify({ data: { assets: [] } })));
+
+    await getConnectionAssets('https://dashboard.example')(
+      opts,
+      'project & other',
+      'id/with?chars',
+    );
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://dashboard.example/data-connect-hub/api/v1/connections/id%2Fwith%3Fchars/assets?namespace=project+%26+other',
+      { method: 'GET', headers: opts.headers, signal: opts.signal },
+    );
+  });
+
+  it.each([400, 401, 403, 404, 502, 503, 504])(
+    'should preserve HTTP %s failures instead of returning an empty list',
+    async (status) => {
+      fetchMock.mockResolvedValue(
+        response(
+          status,
+          JSON.stringify({ error: { code: 'LOOKUP_FAILED', message: 'Lookup failed' } }),
+        ),
+      );
+
+      await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toMatchObject(
+        {
+          name: 'ConnectionApiError',
+          message: 'Lookup failed',
+          status,
+        },
+      );
+    },
+  );
+
+  it.each([
+    null,
+    {},
+    { data: null },
+    { data: {} },
+    { data: { assets: null } },
+    { data: { assets: {} } },
+    { data: { assets: [null] } },
+    ...['uuid', 'name', 'display_name', 'owner', 'asset_type', 'format', 'collection'].map(
+      (field) => ({ data: { assets: [{ ...asset, [field]: undefined }] } }),
+    ),
+    ...['uuid', 'name', 'display_name', 'owner', 'format', 'collection'].map((field) => ({
+      data: { assets: [{ ...asset, [field]: 123 }] },
+    })),
+    { data: { assets: [{ ...asset, asset_type: 'model' }] } },
+    { data: { assets: [{ ...asset, description: 123 }] } },
+    { data: { assets: [asset, {}] } },
+  ])('should reject a malformed response: %j', async (body) => {
+    fetchMock.mockResolvedValue(response(200, JSON.stringify(body)));
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toThrow(
+      'Invalid response format',
+    );
+  });
+
+  it('should reject invalid JSON', async () => {
+    fetchMock.mockResolvedValue(response(200, 'invalid JSON'));
+
+    await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toThrow(
+      'Invalid response format',
+    );
+  });
+
+  it.each([new Error('Network failure'), new DOMException('Aborted', 'AbortError')])(
+    'should propagate request failures: %s',
+    async (error) => {
+      fetchMock.mockRejectedValue(error);
+
+      await expect(getConnectionAssets('')({}, 'test-project', connectionId)).rejects.toBe(error);
+    },
+  );
 });
 
 describe('getConnectionCredentials', () => {

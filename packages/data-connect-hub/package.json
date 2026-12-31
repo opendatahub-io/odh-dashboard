@@ -39,7 +39,7 @@
     "@DataConnectHubCI"
   ],
   "scripts": {
-    "test:contract": "BFF_MOCK_FLAGS='--mock-k8s-client --mock-http-client --auth-method=user_token' odh-ct-bff-consumer --bff-dir bff",
+    "test:contract": "BFF_MOCK_FLAGS='--mock-k8s-client --mock-http-client --mock-bff-clients --bff-data-registry-service-name=mock-data-registry --auth-method=user_token' odh-ct-bff-consumer --bff-dir bff",
     "cypress:mock:build": "pnpm run cypress:server:build",
     "cypress:mock:build:coverage": "pnpm run cypress:server:build:coverage",
     "cypress:mock:dev": "pnpm run cypress:server:dev",

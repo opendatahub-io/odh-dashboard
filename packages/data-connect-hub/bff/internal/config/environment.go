@@ -83,7 +83,7 @@ func (d DeploymentMode) IsFederatedMode() bool {
 // throttles batched authorization reviews; the UI BFF uses a higher, configurable rate.
 const (
 	DefaultClientQPS   float32 = 30
-	DefaultClientBurst         = 60
+	DefaultClientBurst int     = 60
 )
 
 type EnvConfig struct {
@@ -132,6 +132,16 @@ type EnvConfig struct {
 	// MockBFFClients enables mock mode for BFF inter-communication clients.
 	// When true, BFF clients return mock responses instead of making real HTTP calls.
 	MockBFFClients bool
+
+	// Data Registry is used only by the connection-assets lookup endpoint.
+	BFFDataRegistryServiceName      string
+	BFFDataRegistryServiceNamespace string
+	BFFDataRegistryServicePort      int
+	BFFDataRegistryTLSEnabled       bool
+	BFFDataRegistryAuthTokenHeader  string
+	BFFDataRegistryAuthTokenPrefix  string
+	BFFDataRegistryDevURL           string
+	BFFDataRegistryTimeoutSeconds   int
 
 	// ─── DATA CONNECT HUB API ────────────────────────────────────────
 	// DataConnectHubAPIURL is the base URL of the upstream Data Connect Hub API.

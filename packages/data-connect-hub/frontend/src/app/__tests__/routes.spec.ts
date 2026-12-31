@@ -2,6 +2,7 @@ import {
   connectionDetailsRoute,
   connectionTypesListingRoute,
   connectionsListingRoute,
+  dataRegistryAssetDetailsRoute,
   getListingRouteForParams,
   projectHomeRoute,
 } from '~/app/routes';
@@ -53,6 +54,16 @@ describe('Data Connect Hub routes', () => {
 
       expect(listingRoute).toBeUndefined();
     });
+  });
+
+  it('should build encoded Data Registry asset detail routes', () => {
+    expect(
+      dataRegistryAssetDetailsRoute('my project', {
+        asset_type: 'volume',
+        collection: 'archive data',
+        name: 'source/documents',
+      }),
+    ).toBe('/ai-hub/data/browse/assets/volume/my%20project/archive%20data/source%2Fdocuments');
   });
 
   it('should use federated route bases', () => {

@@ -12,6 +12,14 @@ spec:
     - Ingress
     - Egress
   ingress:
+    # DCH requests registered assets associated with a connection.
+    - from:
+        - podSelector:
+            matchLabels:
+              deployment: data-connect-hub-ui
+      ports:
+        - port: 9143
+          protocol: TCP
     - ports:
         - port: 9143
           protocol: TCP

@@ -36,6 +36,14 @@ spec:
                   - odh-dashboard
                   - rhods-dashboard
   egress:
+    # Connection impact lookup calls the Data Registry BFF directly.
+    - to:
+        - podSelector:
+            matchLabels:
+              deployment: data-registry-ui
+      ports:
+        - port: 9143
+          protocol: TCP
     - to:
         - namespaceSelector:
             matchLabels:

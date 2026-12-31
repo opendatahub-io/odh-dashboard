@@ -381,6 +381,51 @@ paths:
       operationId: deleteConnection
       summary: Delete a data connection
       description: Deletes a data connection from the selected project.
+  /api/v1/connections/{id}/assets:
+    get:
+      tags:
+        - DataOperation
+      operationId: getConnectionAssets
+      summary: Get Data Registry assets associated with a connection
+      description: >-
+        Looks up table and volume assets across all collections in the selected project,
+        through the Data Registry BFF and its upstream registry API. Requires get access
+        to DCH data-connections in the project and forwards the caller's token for registry
+        authorization. The connection source is always dch and id is the DCH connection UUID.
+        A successful empty assets array means no registered assets match. This lookup does
+        not enumerate other workloads, verify connection existence, or prevent deletion.
+        Lookup failures are never converted to empty results. Unknown upstream summary fields
+        are omitted. Missing, null, or malformed assets arrays or required summary fields
+        return 502. An unavailable/unconfigured registry returns 503; deadline expiry returns
+        504. Upstream 400, 401, 403, and 404 are preserved with sanitized BFF error bodies;
+        other upstream 4xx failures return 502 and upstream 5xx failures return 503.
+      parameters:
+        - $ref: '#/components/parameters/namespace'
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          $ref: '#/components/responses/ConnectionAssetsResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+        '502':
+          $ref: '#/components/responses/RegistryLookupFailed'
+        '503':
+          $ref: '#/components/responses/RegistryUnavailable'
+        '504':
+          $ref: '#/components/responses/RegistryTimeout'
   /api/v1/connections/{id}/credentials:
     summary: Path used to read the credentials stored for a data connection.
     get:
@@ -1035,6 +1080,48 @@ components:
           example: MetadataBoolValue
           default: MetadataBoolValue
 
+    ConnectionAssetSummary:
+      description: >-
+        Consumed projection of the Data Registry ConnectionAssetSummary contract.
+        Keep aligned with packages/data-registry/bff/openapi/src/data-registry-api.yaml.
+      type: object
+      required: [uuid, name, display_name, owner, asset_type, format, collection]
+      properties:
+        uuid:
+          type: string
+          format: uuid
+        name:
+          type: string
+        display_name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        owner:
+          type: string
+        asset_type:
+          type: string
+          enum: [table, volume]
+        format:
+          type: string
+        collection:
+          type: string
+    ConnectionAssets:
+      type: object
+      required: [assets]
+      properties:
+        assets:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConnectionAssetSummary'
+    ConnectionAssetsEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/ConnectionAssets'
+        metadata:
+          type: object
     Error:
       description: Error code and message.
       required:
@@ -1070,6 +1157,47 @@ components:
       type: string
 
   responses:
+    ConnectionAssetsResponse:
+      description: Registered assets referencing this connection in the selected project.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ConnectionAssetsEnvelope'
+          examples:
+            matches:
+              value:
+                data:
+                  assets:
+                    - uuid: 3fa85f64-5717-4562-b3fc-2c963f66afa7
+                      name: source-documents
+                      display_name: Source Documents
+                      description: Documents used by the RAG pipeline.
+                      owner: data-team
+                      asset_type: volume
+                      format: documents
+                      collection: archive
+            empty:
+              value:
+                data:
+                  assets: []
+    RegistryLookupFailed:
+      description: Data Registry lookup failed or returned an invalid response (error.code REGISTRY_LOOKUP_FAILED).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RegistryUnavailable:
+      description: Data Registry is unconfigured or unavailable (error.code REGISTRY_UNAVAILABLE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    RegistryTimeout:
+      description: Data Registry lookup exceeded its deadline (error.code REGISTRY_TIMEOUT).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
     HealthCheckResponse:
       content:
         application/json:
