@@ -346,12 +346,24 @@ describe('View Auth Policy Page', () => {
 
     viewAuthPolicyPage
       .findDetailsSection()
-      .should('contain.text', policyName)
+      .should('contain.text', 'Authorization policy details')
+      .and('contain.text', policyName)
       .and('contain.text', 'Status')
       .and('contain.text', 'Ready')
       .and('contain.text', 'Name')
       .and('contain.text', 'Resource name')
-      .and('contain.text', 'Date created');
+      .and('contain.text', 'Description')
+      .and('contain.text', 'Created');
+
+    viewAuthPolicyPage.findDetailsCards().should('have.length', 3);
+    viewAuthPolicyPage.findDetailsGrid().should('exist');
+    viewAuthPolicyPage.findDetailsLeftColumn().should('contain.text', 'Name');
+    viewAuthPolicyPage.findDetailsLeftColumn().should('contain.text', 'Resource name');
+    viewAuthPolicyPage.findDetailsLeftColumn().should('contain.text', 'Description');
+    viewAuthPolicyPage.findDetailsRightColumn().should('contain.text', 'Status');
+    viewAuthPolicyPage.findDetailsRightColumn().should('contain.text', 'Created');
+    viewAuthPolicyPage.findDetailsLeftList().should('exist');
+    viewAuthPolicyPage.findDetailsRightList().should('exist');
 
     viewAuthPolicyPage.findGroupsSection().should('exist');
     viewAuthPolicyPage.findGroupsTable().should('contain.text', 'premium-users');

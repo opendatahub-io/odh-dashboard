@@ -256,9 +256,21 @@ describe('API keys - Subscription Tab', () => {
     cy.wait('@initialSearch');
     mySubscriptionsPage.findTitle().should('contain.text', 'Premium Team');
     mySubscriptionsPage.findDetailsSection().should('exist');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'premium-team-sub');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Premium Team');
-    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Premium Team Subscription');
+    mySubscriptionsPage
+      .findDetailsSection()
+      .should('contain.text', 'Name')
+      .and('contain.text', 'ID')
+      .and('contain.text', 'Description')
+      .and('contain.text', 'premium-team-sub')
+      .and('contain.text', 'Premium Team')
+      .and('contain.text', 'Premium Team Subscription');
+    mySubscriptionsPage.findDetailsGrid().should('exist');
+    mySubscriptionsPage.findDetailsLeftColumn().should('contain.text', 'Name');
+    mySubscriptionsPage.findDetailsLeftColumn().should('contain.text', 'ID');
+    mySubscriptionsPage.findDetailsLeftColumn().should('contain.text', 'Description');
+    mySubscriptionsPage.findDetailsLeftList().should('exist');
+    mySubscriptionsPage.findDetailsCards().should('have.length', 3);
+
     mySubscriptionsPage.findModelsSection().should('contain.text', 'granite-3-8b-instruct');
     mySubscriptionsPage.findModelsSection().should('contain.text', 'flan-t5-small');
     mySubscriptionsPage.findModelsSection().should('contain.text', '100,000 / 24 hours');
@@ -269,6 +281,29 @@ describe('API keys - Subscription Tab', () => {
     mySubscriptionsPage.findApiKeysTable().should('contain.text', 'old-service-key');
     mySubscriptionsPage.findApiKeysTable().should('not.contain.text', 'development-testing');
   });
+
+  it('should show placeholder when consumer description is missing', () => {
+    cy.intercept('GET', '/maas/api/v1/subscriptions/*', (req) => {
+      const id = req.url.split('/').pop();
+      const sub = mockSubscriptionListItems().find((s) => s.subscription_id_header === id);
+      if (sub) {
+        req.reply({
+          // eslint-disable-next-line camelcase
+          data: { ...sub, subscription_description: '', display_name: sub.display_name },
+        });
+      } else {
+        req.reply({ statusCode: 404, body: { error: 'not found' } });
+      }
+    }).as('getSubNoDescription');
+
+    mySubscriptionsPage.visit('premium-team-sub');
+    cy.wait('@initialSearch');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Description');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', '—');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'Name');
+    mySubscriptionsPage.findDetailsSection().should('contain.text', 'ID');
+  });
+
   it('should prefill the api key form with the subscription details', () => {
     mySubscriptionsPage.visit('premium-team-sub');
     mySubscriptionsPage.findCreateApiKeyButton().click();

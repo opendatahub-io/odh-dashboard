@@ -360,12 +360,25 @@ describe('View Subscription Page', () => {
 
     viewSubscriptionPage
       .findDetailsSection()
+      .should('contain.text', 'Subscription details')
       .and('contain.text', 'Status')
       .and('contain.text', 'Ready')
       .should('contain.text', 'Premium Team Subscription')
       .and('contain.text', 'Name')
+      .and('contain.text', 'Resource name')
+      .and('contain.text', 'Description')
       .and('contain.text', 'Created')
       .and('contain.text', 'Inference priority');
+
+    viewSubscriptionPage.findDetailsCards().should('have.length', 3);
+    viewSubscriptionPage.findDetailsGrid().should('exist');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Name');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Resource name');
+    viewSubscriptionPage.findDetailsLeftColumn().should('contain.text', 'Description');
+    viewSubscriptionPage.findDetailsRightColumn().should('contain.text', 'Status');
+    viewSubscriptionPage.findDetailsRightColumn().should('contain.text', 'Created');
+    viewSubscriptionPage.findDetailsLeftList().should('exist');
+    viewSubscriptionPage.findDetailsRightList().should('exist');
 
     viewSubscriptionPage.findGroupsSection().should('exist');
     viewSubscriptionPage.findGroupsTable().should('contain.text', 'premium-users');
