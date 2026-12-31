@@ -12,6 +12,24 @@ import {
   isWizardFieldExtension,
 } from '../../../extension-points/deployment-wizard';
 
+export const getMaaSFieldValue = (
+  data?: Record<string, unknown>,
+): { isChecked: boolean } | undefined => {
+  const value = data?.['maas/save-as-maas-checkbox'];
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    'isChecked' in value &&
+    typeof value.isChecked === 'boolean'
+  ) {
+    return { isChecked: value.isChecked };
+  }
+  return undefined;
+};
+
+export const isExistingMaaSDeployment = (data?: InitialWizardFormData): boolean =>
+  data?.isEditing === true && getMaaSFieldValue(data)?.isChecked === true;
+
 export const useWizardFieldOverrides = <T extends DeploymentWizardFieldOverride>(
   predicate: (field: DeploymentWizardFieldOverride) => field is T,
   formData?: RecursivePartial<WizardFormData['state']>,

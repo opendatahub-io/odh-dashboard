@@ -5,6 +5,7 @@ import {
   isModelServingCompatible,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
+import { TOKEN_AUTH_ANNOTATION } from '@odh-dashboard/model-serving/concepts/auth';
 import {
   ServingRuntimeModelType,
   getPVCNameFromURI,
@@ -299,13 +300,14 @@ export const applyDashboardResourceLabel = (
 export const applyTokenAuthentication = (
   llmdInferenceService: LLMInferenceServiceKind,
   tokenAuthentication?: { displayName: string; uuid: string; error?: string }[],
+  requireTokenAuthentication = false,
 ): LLMInferenceServiceKind => {
   const result = structuredClone(llmdInferenceService);
   const annotations = { ...result.metadata.annotations };
   if (!tokenAuthentication || tokenAuthentication.length === 0) {
-    annotations['security.opendatahub.io/enable-auth'] = 'false';
+    annotations[TOKEN_AUTH_ANNOTATION] = requireTokenAuthentication ? 'true' : 'false';
   } else {
-    delete annotations['security.opendatahub.io/enable-auth'];
+    delete annotations[TOKEN_AUTH_ANNOTATION];
   }
   result.metadata.annotations = annotations;
   return result;

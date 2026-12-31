@@ -3,6 +3,7 @@ import type { ProjectKind } from '@odh-dashboard/k8s-core';
 import DeploymentWizardForm from './DeploymentWizardForm';
 import { useRefreshWizardPage } from './useRefreshWizardPage';
 import { useYamlViewSession } from './yaml/useYamlViewSession';
+import { isExistingMaaSDeployment } from './dynamicFormUtils';
 import { InitialWizardFormData } from '../../shared/types/form-data';
 import { Deployment } from '../../../extension-points';
 import type { DeploymentAssemblyResources } from '../../../extension-points/deployment-wizard';
@@ -54,6 +55,7 @@ const ModelDeploymentWizard: React.FC<ModelDeploymentWizardProps> = ({
       key={formRevision.revision}
       {...pageProps}
       existingDeployment={existingDeployment}
+      initiallySubscribed={isExistingMaaSDeployment(initialFormDataFromNav)}
       initialData={formRevision.initialData}
       latestResourcesFromYamlOrEdit={latestResourcesFromYamlOrEdit}
       yamlSession={yamlSession}

@@ -1474,6 +1474,10 @@ class ModelServingWizard extends Wizard {
     return cy.findByTestId('token-authentication-checkbox');
   }
 
+  findConfirmTokenAuthOffCheckbox() {
+    return cy.findByTestId('confirm-unpublish-token-auth-off');
+  }
+
   findTokenWarningAlert() {
     return cy.findByText(
       'Making models available by external routes without requiring authorization can lead to security vulnerabilities.',

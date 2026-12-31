@@ -15,6 +15,7 @@ import { getFieldDependencies, getStateKey } from '../deploymentWizard/dynamicFo
 import { useExtractFormDataFromDeployment } from '../deploymentWizard/useExtractFormDataFromDeployment';
 import { useModelDeploymentWizard } from '../deploymentWizard/useDeploymentWizard';
 import { useUsersAndAvailabilityValidation } from '../deploymentWizard/useDeploymentWizardValidation';
+import { canConfirmTokenAuthOff } from '../deploymentWizard/fields/TokenAuthenticationField';
 import { useWizardFieldApply } from '../deploymentWizard/useWizardFieldApply';
 import { useWizardFieldPreDeploy } from '../deploymentWizard/deploying/useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from '../deploymentWizard/deploying/useWizardFieldPostDeploy';
@@ -86,20 +87,31 @@ const EditUsersAndAvailabilityContent: React.FC<
   );
 
   const { modelAvailability, tokenAuthentication, canCreateRoleBindings } = state;
+  const requiredOnUnpublish = audienceChanged ? tokenAuthentication.requiredOnUnpublish : undefined;
+  const checkingRoleBindingAccess =
+    requiredOnUnpublish !== undefined && !wizard.loaded.advancedOptionsLoaded;
+  const unpublishingWithoutSavedTokens =
+    requiredOnUnpublish !== undefined && !initialData.tokenAuthentication?.length;
   const tokenEditAccess = useTokenAuthenticationEditAccess(
     deployment.model.metadata.namespace,
     initialData.tokenAuthentication,
     authTokensAvailable && !tokenAuthentication.isDisabled,
   );
-  const canEditTokenAuthentication = tokenEditAccess.allowed;
+  const canEditTokenAuthentication =
+    tokenEditAccess.allowed &&
+    !checkingRoleBindingAccess &&
+    (!unpublishingWithoutSavedTokens || canCreateRoleBindings);
   let tokenAuthUnavailableMessage: string | undefined;
   if (!authTokensAvailable) {
     tokenAuthUnavailableMessage = 'Token authentication settings are unavailable.';
   } else if (!tokenAuthentication.isDisabled && !canEditTokenAuthentication) {
-    if (tokenEditAccess.checking) {
+    if (tokenEditAccess.checking || checkingRoleBindingAccess) {
       tokenAuthUnavailableMessage = 'Checking permissions to manage token authentication.';
     } else if (tokenEditAccess.error) {
       tokenAuthUnavailableMessage = 'Unable to check permissions to manage token authentication.';
+    } else if (unpublishingWithoutSavedTokens && !canCreateRoleBindings) {
+      tokenAuthUnavailableMessage =
+        'Creating a serving token requires permission to create role bindings in this project.';
     } else {
       tokenAuthUnavailableMessage = 'You do not have permission to manage token authentication.';
     }
@@ -108,16 +120,22 @@ const EditUsersAndAvailabilityContent: React.FC<
     modelAvailability.data.saveAsAiAsset !==
       (initialData.modelAvailability?.saveAsAiAsset ?? true) ||
     (modelAvailability.data.useCase ?? '') !== (initialData.modelAvailability?.useCase ?? '');
-  const tokens = tokenAuthentication.data ?? [];
-  // When leaving MaaS, the unchecked control still needs to save explicit auth-off.
-  const unpublishingWithoutTokens =
-    audienceChanged &&
-    modelAvailability.isMaaSSubscriptionSelected === false &&
-    !initialData.existingAuthTokens?.length &&
-    tokens.length === 0;
+  const tokens = (tokenAuthentication.data ?? []).filter(
+    ({ k8sName }) =>
+      requiredOnUnpublish === undefined ||
+      (canEditTokenAuthentication && tokenEditAccess.permissions.create) ||
+      !!k8sName,
+  );
+  const canConfirmAuthOff =
+    canEditTokenAuthentication && canConfirmTokenAuthOff(tokenEditAccess.permissions);
+  const requireTokenAuthentication =
+    requiredOnUnpublish !== undefined && (requiredOnUnpublish || !canConfirmAuthOff);
+  const awaitingAuthOffConfirmation =
+    requiredOnUnpublish === true && canConfirmAuthOff && tokens.length === 0;
   const shouldSaveTokenAuth =
     canEditTokenAuthentication &&
-    (unpublishingWithoutTokens || !isEqual(tokens, initialData.tokenAuthentication ?? []));
+    ((requiredOnUnpublish === false && canConfirmAuthOff) ||
+      !isEqual(tokens, initialData.tokenAuthentication ?? []));
   const settings: UsersAndAvailabilitySettings = {
     ...(modelAvailability.showField &&
     modelAvailability.isGenAiEnabled &&
@@ -125,6 +143,7 @@ const EditUsersAndAvailabilityContent: React.FC<
       ? { modelAvailability: modelAvailability.data }
       : {}),
     ...(shouldSaveTokenAuth ? { tokenAuthentication: tokens } : {}),
+    ...(requireTokenAuthentication && { requireTokenAuthentication: true }),
   };
 
   const { applyAllFieldDataFn, applyExtensionsLoaded, applyExtensionErrors } = useWizardFieldApply(
@@ -145,7 +164,11 @@ const EditUsersAndAvailabilityContent: React.FC<
   const canSave =
     wizard.loaded.externalDataLoaded &&
     fieldsReady &&
-    !(unpublishingWithoutTokens && tokenEditAccess.checking) &&
+    !awaitingAuthOffConfirmation &&
+    !(
+      requiredOnUnpublish !== undefined &&
+      (tokenEditAccess.checking || checkingRoleBindingAccess)
+    ) &&
     isValid &&
     (Object.keys(settings).length > 0 || changedFieldIds.size > 0) &&
     !loadError &&
@@ -231,6 +254,15 @@ const EditUsersAndAvailabilityContent: React.FC<
                 tokenAuthUnavailableMessage={tokenAuthUnavailableMessage}
                 wizardState={{
                   ...wizard,
+                  state: {
+                    ...state,
+                    tokenAuthentication: {
+                      ...tokenAuthentication,
+                      data: tokens,
+                      requiredOnUnpublish:
+                        requiredOnUnpublish === undefined ? undefined : requireTokenAuthentication,
+                    },
+                  },
                   fields,
                   dispatch: (action) => {
                     if (action.type === 'setFieldData') {

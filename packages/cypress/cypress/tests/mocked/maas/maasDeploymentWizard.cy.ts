@@ -280,7 +280,7 @@ describe('MaaS Deployment Wizard', () => {
     });
   };
 
-  const openAvailabilityInWizard = () => {
+  const openDeploymentStepInWizard = () => {
     modelServingGlobal.visit('test-project');
     modelServingGlobal.getModelRow('Test LLM Inference Service').findKebabAction('Edit').click();
     modelServingWizardEdit
@@ -289,7 +289,25 @@ describe('MaaS Deployment Wizard', () => {
       .click();
     modelServingWizardEdit.findExistingConnectionValue().should('have.value', 'test-s3-secret');
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  };
+
+  const openAvailabilityInWizard = () => {
+    openDeploymentStepInWizard();
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
+  };
+
+  const denyRoleBindingCreation = () => {
+    cy.interceptK8s('POST', SelfSubjectAccessReviewModel, (req) => {
+      const { resourceAttributes } = req.body.spec;
+      req.reply(
+        mockSelfSubjectAccessReview({
+          ...resourceAttributes,
+          allowed: !(
+            resourceAttributes.resource === 'rolebindings' && resourceAttributes.verb === 'create'
+          ),
+        }),
+      );
+    });
   };
 
   const openAvailabilityEditor = () => {
@@ -344,8 +362,9 @@ describe('MaaS Deployment Wizard', () => {
     maasWizardField.findSubscribedUsersRadio().should('be.checked');
   });
 
-  it('should prefill and save only access settings when changing the audience', () => {
+  it('should create a default token when the user enables token authentication in the availability editor', () => {
     const { deployment, resource } = mockAvailabilityDeployment();
+    initMockModelAuthIntercepts({ modelName: deployment.metadata.name, getResponse: 404 });
     cy.interceptK8s('PATCH', resource, (req) => {
       req.reply(applyAccessPatch(deployment, req.body));
     }).as('patchAccessSettings');
@@ -355,7 +374,8 @@ describe('MaaS Deployment Wizard', () => {
     editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
     maasWizardField.findProjectMembersRadio().should('be.enabled');
     maasWizardField.findProjectMembersCard().click();
-    editAvailabilityModal().findByTestId('token-authentication-checkbox').should('not.be.checked');
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked').check();
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
     editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
 
     cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
@@ -369,25 +389,80 @@ describe('MaaS Deployment Wizard', () => {
           throw new Error('The access settings PATCH returned no response.');
         }
         expect(response.statusCode).to.equal(200);
-        const saved = {
-          ...response.body,
-          metadata: { ...response.body.metadata, resourceVersion: '5188931' },
-        };
-        expectUnpublishedAccess(saved);
+        expect(response.body.spec.router?.gateway?.refs ?? []).to.deep.equal([]);
+        expect(response.body.metadata.annotations ?? {}).not.to.have.property(authAnnotation);
       },
     );
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    cy.wait(['@createServiceAccountSecret', '@createServiceAccountSecret']).then(
+      (interceptions) => {
+        interceptions.forEach(({ request }) => {
+          expect(request.body.metadata.name).to.equal(
+            `default-name-${deployment.metadata.name}-sa`,
+          );
+        });
+      },
+    );
+  });
+
+  it('should honor an explicit token auth opt-out in the availability editor', () => {
+    const { deployment, resource } = mockAvailabilityDeployment();
+    cy.interceptK8s('PATCH', resource, (req) => {
+      req.reply(applyAccessPatch(deployment, req.body));
+    }).as('patchAccessSettings');
+
+    openAvailabilityEditor();
+    maasWizardField.findProjectMembersRadio().should('be.enabled');
+    maasWizardField.findProjectMembersCard().click();
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().check();
+    maasWizardField.findSubscribedUsersCard().click();
+    maasWizardField.findProjectMembersCard().click();
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.be.checked');
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).should('be.disabled');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().check();
+    editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
+
+    cy.wait('@patchAccessSettings').its('request.url').should('include', 'dryRun=All');
+    cy.wait<Patch[], LLMInferenceServiceKind>('@patchAccessSettings').then(({ response }) => {
+      expect(response?.body.metadata.annotations?.[authAnnotation]).to.equal('false');
+    });
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
     cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
     cy.get('@writeTokenSecret.all').should('have.length', 0);
   });
 
   const deniedTokenPermissions = [
-    { verb: 'list', message: 'Token authentication settings are unavailable.' },
-    { verb: 'create', message: 'You do not have permission to manage token authentication.' },
-    { verb: 'update', message: 'You do not have permission to manage token authentication.' },
+    {
+      resource: 'secrets',
+      verb: 'list',
+      message: 'Token authentication settings are unavailable.',
+    },
+    {
+      resource: 'secrets',
+      verb: 'create',
+      message: 'You do not have permission to manage token authentication.',
+    },
+    {
+      resource: 'secrets',
+      verb: 'update',
+      message: 'You do not have permission to manage token authentication.',
+    },
+    {
+      resource: 'rolebindings',
+      verb: 'create',
+      message:
+        'Creating a serving token requires permission to create role bindings in this project.',
+    },
   ];
-  deniedTokenPermissions.forEach(({ verb, message }) => {
-    it(`should save an audience change without editing tokens when Secrets ${verb} is denied`, () => {
-      const { deployment, resource } = mockAvailabilityDeployment(true, 'true');
+  deniedTokenPermissions.forEach(({ resource: deniedResource, verb, message }) => {
+    it(`should keep auth enabled in the availability editor when ${deniedResource}/${verb} is denied`, () => {
+      const { deployment, resource } = mockAvailabilityDeployment(
+        true,
+        deniedResource === 'rolebindings' ? undefined : 'true',
+      );
       if (verb === 'update') {
         const { name, namespace } = deployment.metadata;
         cy.interceptK8sList(
@@ -401,7 +476,7 @@ describe('MaaS Deployment Wizard', () => {
           mockSelfSubjectAccessReview({
             ...resourceAttributes,
             allowed: !(
-              resourceAttributes.resource === 'secrets' &&
+              resourceAttributes.resource === deniedResource &&
               (verb === 'update'
                 ? ['create', 'update', 'delete'].includes(resourceAttributes.verb)
                 : resourceAttributes.verb === verb)
@@ -416,7 +491,11 @@ describe('MaaS Deployment Wizard', () => {
       openAvailabilityEditor();
       maasWizardField.findProjectMembersRadio().should('be.enabled');
       maasWizardField.findProjectMembersCard().click();
-      editAvailabilityModal().findByTestId('token-authentication-checkbox').should('be.disabled');
+      editAvailabilityModal()
+        .findByTestId('token-authentication-checkbox')
+        .should('be.disabled')
+        .and('be.checked');
+      modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
       editAvailabilityModal().should('contain.text', message);
       editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
 
@@ -573,7 +652,8 @@ describe('MaaS Deployment Wizard', () => {
   });
 
   it('should show a save error and let the user discard edits', () => {
-    const { resource } = mockAvailabilityDeployment();
+    const { deployment, resource } = mockAvailabilityDeployment();
+    initMockModelAuthIntercepts({ modelName: deployment.metadata.name, getResponse: 404 });
     cy.interceptK8s('PATCH', resource, {
       statusCode: 403,
       body: mock403Error({ message: 'Access settings cannot be updated' }),
@@ -581,8 +661,8 @@ describe('MaaS Deployment Wizard', () => {
 
     openAvailabilityEditor();
     maasWizardField.findProjectMembersRadio().should('be.enabled');
-    maasWizardField.findProjectMembersRadio().should('be.enabled');
     maasWizardField.findProjectMembersCard().click();
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().check();
     editAvailabilityModal().findByRole('button', { name: 'Save' }).click();
     cy.wait('@rejectAccessUpdate').its('request.url').should('include', 'dryRun=All');
     editAvailabilityModal()
@@ -620,7 +700,7 @@ describe('MaaS Deployment Wizard', () => {
 
     // Focus on MaaS feature testing
     // uncheck token auth to simplify test
-    modelServingWizard.findTokenAuthenticationCheckbox().click();
+    modelServingWizard.findTokenAuthenticationCheckbox().should('be.checked').uncheck();
 
     // Verify gateway select exists and that maas-default-gateway is hidden when MaaS is unchecked
     modelServingWizard.findGatewaySelect().should('exist');
@@ -777,7 +857,7 @@ describe('MaaS Deployment Wizard', () => {
   });
   const unpublishCases = [
     { keepDefaultToken: true, description: 'and create the default token' },
-    { keepDefaultToken: false, description: 'without writing a token when auth is unchecked' },
+    { keepDefaultToken: false, description: 'after confirming the token auth opt-out' },
   ];
   unpublishCases.forEach(({ keepDefaultToken, description }) => {
     it(`should delete the MaaSModelRef ${description}`, () => {
@@ -795,11 +875,14 @@ describe('MaaS Deployment Wizard', () => {
 
       maasWizardField.findProjectMembersCard().click();
       maasWizardField.findProjectMembersRadio().should('be.checked');
-      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.checked');
-      modelServingWizardEdit.findAllSecretNameInputs().should('have.length', 1);
-      modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
-      if (!keepDefaultToken) {
-        modelServingWizardEdit.findTokenAuthenticationCheckbox().uncheck().should('not.be.checked');
+      modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+      modelServingWizardEdit.findNextButton().should('be.disabled');
+      if (keepDefaultToken) {
+        modelServingWizardEdit.findTokenAuthenticationCheckbox().check();
+        modelServingWizardEdit.findSecretNameByIndex(0).should('have.value', 'default-name');
+        modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
+      } else {
+        modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.be.checked').check();
       }
       modelServingWizardEdit.assertGatewaySelectEnabled();
       modelServingWizardEdit.openGatewaySelect();
@@ -848,6 +931,59 @@ describe('MaaS Deployment Wizard', () => {
     });
   });
 
+  it('should keep token auth enabled in the wizard when the deployer cannot provision a token', () => {
+    mockAvailabilityDeployment();
+    denyRoleBindingCreation();
+
+    openAvailabilityInWizard();
+    maasWizardField.findProjectMembersCard().click();
+    modelServingWizardEdit
+      .findTokenAuthenticationCheckbox()
+      .should('be.checked')
+      .and('be.disabled');
+    modelServingWizardEdit.findAllSecretNameInputs().should('not.exist');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findSubmitButton().click();
+
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('include', 'dryRun=true');
+    cy.wait('@updateLLMInferenceService').its('request.url').should('include', 'dryRun=All');
+    cy.wait<LLMInferenceServiceKind, LLMInferenceServiceKind>('@updateLLMInferenceService').then(
+      ({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(request.body.metadata.annotations?.[authAnnotation]).to.equal('true');
+      },
+    );
+    cy.wait('@deleteMaaSModelRef').its('request.url').should('not.include', 'dryRun=true');
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
+  });
+
+  it('should preserve saved token auth when only replicas change and rolebindings/create is denied', () => {
+    mockAvailabilityDeployment(false, 'true');
+    denyRoleBindingCreation();
+
+    openDeploymentStepInWizard();
+    modelServingWizardEdit.findNumReplicasInputField().should('have.value', '2');
+    modelServingWizardEdit.findNumReplicasPlusButton().click();
+    modelServingWizardEdit.findNumReplicasInputField().should('have.value', '3');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    maasWizardField.findProjectMembersRadio().should('be.checked');
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('be.disabled');
+    modelServingWizardEdit.findConfirmTokenAuthOffCheckbox().should('not.exist');
+    modelServingWizardEdit.findNextButton().should('be.enabled').click();
+    modelServingWizardEdit.findSubmitButton().click();
+
+    cy.wait('@updateLLMInferenceService').its('request.url').should('include', 'dryRun=All');
+    cy.wait<LLMInferenceServiceKind, LLMInferenceServiceKind>('@updateLLMInferenceService').then(
+      ({ request }) => {
+        expect(request.url).not.to.include('dryRun=All');
+        expect(request.body.spec.replicas).to.equal(3);
+        expect(request.body.metadata.annotations?.[authAnnotation]).to.equal('true');
+      },
+    );
+    cy.get('@writeTokenSecret.all').should('have.length', 0);
+  });
+
   it('should publish an existing project deployment from the wizard', () => {
     const { deployment } = mockAvailabilityDeployment(false);
 
@@ -872,6 +1008,7 @@ describe('MaaS Deployment Wizard', () => {
 
   it('should turn MaaS off from a YAML edit of an existing MaaS deployment', () => {
     initMaaSDeploymentIntercepts();
+    initMockModelAuthIntercepts({ modelName: 'test-llm-inference-service', getResponse: 404 });
     cy.interceptOdh(
       'GET /api/config',
       mockDashboardConfig({
@@ -912,6 +1049,9 @@ describe('MaaS Deployment Wizard', () => {
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
     modelServingWizardEdit.findNextButton().should('be.enabled').click();
     maasWizardField.findProjectMembersRadio().should('be.checked');
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().should('not.be.checked');
+    modelServingWizardEdit.findNextButton().should('be.disabled');
+    modelServingWizardEdit.findTokenAuthenticationCheckbox().check();
 
     // Deploying doesn't add the MaaS gateway back
     modelServingWizardEdit.findNextButton().should('be.enabled').click();

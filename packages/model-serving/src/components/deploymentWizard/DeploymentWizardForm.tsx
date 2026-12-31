@@ -40,6 +40,7 @@ type DeploymentWizardFormProps = {
   primaryButtonText: string;
   project?: ProjectKind;
   existingDeployment?: Deployment;
+  initiallySubscribed?: boolean;
   returnRoute?: string;
   cancelReturnRoute?: string;
   /** Seeds every field hook on mount; the parent remounts this component to re-seed */
@@ -69,6 +70,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
   primaryButtonText,
   project,
   existingDeployment,
+  initiallySubscribed,
   returnRoute,
   cancelReturnRoute,
   initialData,
@@ -86,6 +88,7 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
     initialData,
     project?.metadata.name,
     externalData,
+    { initiallySubscribed },
   );
   const { resources: formAsResources, loaded: formResourcesLoaded } = useFormToResourcesTransformer(
     wizardFormData,
@@ -173,7 +176,10 @@ const DeploymentWizardForm: React.FC<DeploymentWizardFormProps> = ({
       yamlSubmitErrors,
     );
 
-  const externalDataReady = isExternalDataReady(externalData);
+  const externalDataReady =
+    isExternalDataReady(externalData) &&
+    (wizardFormData.state.tokenAuthentication.requiredOnUnpublish === undefined ||
+      wizardFormData.loaded.advancedOptionsLoaded);
 
   const wizardFooter = React.useMemo(
     () => (

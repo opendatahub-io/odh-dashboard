@@ -50,4 +50,29 @@ describe('TokenAuthenticationField', () => {
       expect.objectContaining({ message: 'Secret name is required' }),
     ]);
   });
+
+  it('should ask for separate confirmation when the token checkbox starts unchecked', async () => {
+    const user = userEvent.setup();
+    const onConfirmation = jest.fn();
+    const onChange = jest.fn();
+    render(
+      <TokenAuthenticationField
+        allowCreate
+        onChange={onChange}
+        shouldAutoCheck
+        isExternalRouteVisible={false}
+        unpublishConfirmation={{ confirmed: false, onChange: onConfirmation }}
+      />,
+    );
+
+    const confirmation = screen.getByTestId('confirm-unpublish-token-auth-off');
+    expect(screen.getByTestId('token-authentication-checkbox')).not.toBeChecked();
+    expect(confirmation).not.toBeChecked();
+    expect(onConfirmation).not.toHaveBeenCalled();
+
+    await user.click(confirmation);
+
+    expect(onConfirmation).toHaveBeenCalledWith(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
 });

@@ -14,6 +14,7 @@ import { ExternalRouteField } from '../deploymentWizard/fields/ExternalRouteFiel
 import { GenericFieldRenderer } from '../deploymentWizard/fields/GenericFieldRenderer';
 import { GenAiStudioAvailabilityFields } from '../deploymentWizard/fields/ModelAvailabilityFields';
 import {
+  canConfirmTokenAuthOff,
   TokenAuthenticationField,
   type TokenAuthenticationPermissions,
 } from '../deploymentWizard/fields/TokenAuthenticationField';
@@ -40,6 +41,15 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
 
   const { modelAvailability, externalRoute, tokenAuthentication } = wizardState.state;
   const { isExternalRouteVisible, shouldAutoCheckTokens } = wizardState.advancedOptions;
+  const canManageTokens =
+    (tokenPermissions !== undefined || allowCreate) &&
+    !tokenAuthentication.isDisabled &&
+    !tokenAuthUnavailableMessage;
+  const canConfirmAuthOff = canManageTokens && canConfirmTokenAuthOff(tokenPermissions);
+  const showUnpublishConfirmation =
+    canConfirmAuthOff &&
+    tokenAuthentication.requiredOnUnpublish !== undefined &&
+    !tokenAuthentication.data?.length;
   const hasUsersField = wizardState.fields.some((field) => field.parentId === 'model-users');
   const showAvailability = modelAvailability.showField && modelAvailability.isGenAiEnabled;
   const maasConfigurationAlert = modelAvailability.isMaaSSubscriptionSelected && (
@@ -82,7 +92,15 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
             </FormHelperText>
             <GenericFieldRenderer
               parentId="model-users"
-              wizardState={wizardState}
+              wizardState={{
+                ...wizardState,
+                dispatch: (action) => {
+                  if (action.type === 'setFieldData' && tokenAuthentication.disableConfirmed) {
+                    tokenAuthentication.setDisableConfirmed(false);
+                  }
+                  wizardState.dispatch(action);
+                },
+              }}
               externalData={externalData}
             />
             {!showAvailability && maasConfigurationAlert}
@@ -139,18 +157,27 @@ const UsersAndAvailabilityForm: React.FC<UsersAndAvailabilityFormProps> = ({
         >
           <TokenAuthenticationField
             tokens={tokenAuthentication.data}
-            allowCreate={
-              (tokenPermissions !== undefined || allowCreate) &&
-              !tokenAuthentication.isDisabled &&
-              !tokenAuthUnavailableMessage
+            tokenAuthRequired={tokenAuthentication.requiredOnUnpublish && !canConfirmAuthOff}
+            unpublishConfirmation={
+              showUnpublishConfirmation
+                ? {
+                    confirmed: tokenAuthentication.disableConfirmed,
+                    onChange: tokenAuthentication.setDisableConfirmed,
+                  }
+                : undefined
             }
+            allowCreate={canManageTokens}
             permissions={tokenPermissions}
             onChange={tokenAuthentication.setData}
             shouldAutoCheck={shouldAutoCheckTokens}
             isExternalRouteVisible={isExternalRouteVisible}
             externalRouteData={externalRoute.data}
             disabledHelperText={
-              tokenAuthentication.disabledHelperText ?? tokenAuthUnavailableMessage
+              tokenAuthentication.disabledHelperText ??
+              tokenAuthUnavailableMessage ??
+              (tokenAuthentication.requiredOnUnpublish && !allowCreate
+                ? 'You do not have permission to create a serving token.'
+                : undefined)
             }
           />
         </FormGroup>

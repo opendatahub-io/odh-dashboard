@@ -201,6 +201,8 @@ export const mockDeploymentWizardState = (
           setData: jest.fn(),
           shouldAutoCheck: false,
           isDisabled: false,
+          disableConfirmed: false,
+          setDisableConfirmed: jest.fn(),
         },
         runtimeArgs: {
           data: undefined,

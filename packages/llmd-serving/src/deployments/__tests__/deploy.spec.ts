@@ -326,6 +326,16 @@ describe('assembleLLMdDeployment', () => {
       expect(model.metadata.annotations?.['security.opendatahub.io/enable-auth']).toBe('false');
     });
 
+    it('should require token authentication when unpublishing even without a token to provision', () => {
+      const form = wizardData(draHardwareProfileConfig());
+      form.state.tokenAuthentication.requiredOnUnpublish = true;
+
+      const { authTokenSecrets, model } = assembleLLMdDeployment(form);
+
+      expect(authTokenSecrets).toStrictEqual([]);
+      expect(model.metadata.annotations?.['security.opendatahub.io/enable-auth']).toBe('true');
+    });
+
     it('should keep the token secrets when the field data is applied', () => {
       const { authTokenSecrets } = assembleLLMdDeployment(
         wizardData(draHardwareProfileConfig(), undefined, [

@@ -32,6 +32,7 @@ import {
   type WizardFormAction,
 } from './useDeploymentWizardReducer';
 import type { ExternalDataMap } from './ExternalDataLoader';
+import { isExistingMaaSDeployment } from './dynamicFormUtils';
 import { useIsDRAHardwareProfileSupported } from './deploying/useIsDRAHardwareProfileSupported';
 import type { DeployMethodActivationInput } from '../../../extension-points/deployment-wizard';
 import {
@@ -67,6 +68,7 @@ export const useModelDeploymentWizard = (
   initialFormData?: InitialWizardFormData,
   initialProjectName?: string | undefined,
   externalDataMap: ExternalDataMap = {},
+  { initiallySubscribed = isExistingMaaSDeployment(initialFormData) } = {},
 ): UseModelDeploymentWizardState => {
   const vLLMDeploymentOnMaaSEnabled = useIsAreaAvailable(SupportedArea.VLLM_ON_MAAS).status;
 
@@ -88,7 +90,7 @@ export const useModelDeploymentWizard = (
   // Step 1: Model Source
   const project = useProjectSection(initialProjectName);
 
-  const [canCreateRoleBindings] = useAccessReview({
+  const [canCreateRoleBindings, roleBindingAccessLoaded] = useAccessReview({
     ...accessReviewResource,
     namespace: project.projectName ?? undefined,
   });
@@ -142,8 +144,15 @@ export const useModelDeploymentWizard = (
     formState.deploymentMethod,
   );
 
+  const initialTokens = React.useMemo(
+    () =>
+      initiallySubscribed
+        ? initialFormData?.tokenAuthentication ?? []
+        : initialFormData?.tokenAuthentication,
+    [initiallySubscribed, initialFormData?.tokenAuthentication],
+  );
   const tokenAuthentication = useTokenAuthenticationField(
-    initialFormData?.tokenAuthentication ?? undefined,
+    initialTokens,
     modelType,
     formState.modelServer,
     formState.deploymentMethod,
@@ -291,6 +300,8 @@ export const useModelDeploymentWizard = (
     () => computedOverrides.modelAvailability ?? {},
     [computedOverrides.modelAvailability],
   );
+  const unpublishing =
+    initiallySubscribed && modelAvailabilityOverrides.isMaaSSubscriptionSelected === false;
   const stateWithOverrides: WizardFormData['state'] = React.useMemo(
     () => ({
       ...state,
@@ -306,6 +317,11 @@ export const useModelDeploymentWizard = (
         ...state.tokenAuthentication,
         ...tokenAuthOverrides,
         isDisabled: tokenAuthDisabled,
+        requiredOnUnpublish: unpublishing
+          ? !state.tokenAuthentication.disableConfirmed ||
+            !!state.tokenAuthentication.data?.length ||
+            (!initialFormData?.accessEditorDeployment && !canCreateRoleBindings)
+          : undefined,
         ...(tokenAuthDisabled ? { data: [] } : {}),
       },
       // Only once the field has initialized: an empty `{}` reads as initialized data without
@@ -319,7 +335,16 @@ export const useModelDeploymentWizard = (
           }
         : {}),
     }),
-    [state, tokenAuthDisabled, tokenAuthOverrides, modelAvailabilityOverrides, computedOverrides],
+    [
+      state,
+      tokenAuthDisabled,
+      tokenAuthOverrides,
+      modelAvailabilityOverrides,
+      computedOverrides,
+      unpublishing,
+      initialFormData?.accessEditorDeployment,
+      canCreateRoleBindings,
+    ],
   );
 
   return {
@@ -332,7 +357,8 @@ export const useModelDeploymentWizard = (
     loaded: {
       modelSourceLoaded,
       modelDeploymentLoaded,
-      advancedOptionsLoaded: externalDataLoaded,
+      advancedOptionsLoaded:
+        externalDataLoaded && (!initiallySubscribed || roleBindingAccessLoaded),
       summaryLoaded: true, // TODO: Update if these get dependencies that we need to wait for
       externalDataLoaded,
     },

@@ -952,25 +952,25 @@ describeOffline(SUITE, () => {
       cy.get('@deleteMaaSModelRef.all').should('have.length', 0);
     });
 
-    it('gives a saved MaaS deployment a default secret when MaaS is turned off in the form', () => {
+    it('requires confirmation to save without token auth when MaaS is turned off in the form', () => {
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: false });
       startEdit({ isMaaS: true });
       maasWizardField.findSubscribedUsersRadio().should('be.checked');
       expectTokenAuthManagedByMaaS();
 
       maasWizardField.selectProjectMembers();
-      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
+      modelServingWizard.findNextButton().should('be.disabled');
+      modelServingWizard.findConfirmTokenAuthOffCheckbox().should('not.be.checked').check();
 
       deployFromForm();
       waitForWizardExit();
-      expectTokenAuthRequests({
-        created: [tokenSecretName('default-name', EDIT_NAME)],
-        authResourcesCreated: true,
-      });
+      expectTokenAuthRequests();
+      expectSavedEnableAuth('updateLLMInferenceService', 'false');
       realRequests('deleteMaaSModelRef').should('have.length', 1);
     });
 
-    it('gives a saved MaaS deployment a default secret when the YAML removes the MaaS gateway', () => {
+    it('requires confirmation to save without token auth after the YAML removes the MaaS gateway', () => {
       interceptDeployRequests(EDIT_NAME, { authResourcesExist: false });
       startEdit({ isMaaS: true });
       expectTokenAuthManagedByMaaS();
@@ -979,14 +979,14 @@ describeOffline(SUITE, () => {
       removeMaaSGatewayFromYaml();
       modelServingWizard.yaml.switchToForm();
       maasWizardField.findProjectMembersRadio().should('be.checked');
-      modelServingWizard.shouldHaveTokenSecrets(['default-name']);
+      modelServingWizard.shouldHaveTokenAuthUnchecked();
+      modelServingWizard.findNextButton().should('be.disabled');
+      modelServingWizard.findConfirmTokenAuthOffCheckbox().should('not.be.checked').check();
 
       deployFromForm();
       waitForWizardExit();
-      expectTokenAuthRequests({
-        created: [tokenSecretName('default-name', EDIT_NAME)],
-        authResourcesCreated: true,
-      });
+      expectTokenAuthRequests();
+      expectSavedEnableAuth('updateLLMInferenceService', 'false');
       realRequests('deleteMaaSModelRef').should('have.length', 1);
     });
 
