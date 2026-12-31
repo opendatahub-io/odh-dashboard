@@ -41,6 +41,7 @@ import type {
 } from '@odh-dashboard/internal/concepts/modelRegistry/types';
 import type {
   AIHubNamespaceResponse,
+  ClusterQueueKind,
   ConfigMapKind,
   ConnectionTypeConfigMap,
   DashboardConfigKind,
@@ -314,6 +315,11 @@ declare global {
           response: OdhResponse<ClusterSettingsType>,
         ) => Cypress.Chainable<null>) &
         ((type: 'PUT /api/cluster-settings', response: OdhResponse) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /api/clusterqueues/:namespace',
+          options: { path: { namespace: string } },
+          response: OdhResponse<ClusterQueueKind[]>,
+        ) => Cypress.Chainable<null>) &
         ((
           type: 'GET /api/namespaces/:namespace/:context',
           options: {

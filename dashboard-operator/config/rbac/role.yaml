@@ -736,6 +736,12 @@ rules:
       - get
       - list
       - watch
+  - apiGroups:
+      - kueue.x-k8s.io
+    resources:
+      - clusterqueues
+    verbs:
+      - get
   # Feast feature stores
   - apiGroups:
       - feast.dev
