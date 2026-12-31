@@ -67,6 +67,14 @@ describe('FeatureStoreTableRow', () => {
     expect(screen.getByText('0.40.0')).toBeInTheDocument();
   });
 
+  it('should label the version cell as Feature Store Version', () => {
+    renderRow();
+    expect(screen.getByText('0.40.0').closest('td')).toHaveAttribute(
+      'data-label',
+      'Feature Store Version',
+    );
+  });
+
   it('should render name as a link when status is Ready', () => {
     renderRow();
     const link = screen.getByRole('link', { name: 'test-store' });
