@@ -213,6 +213,7 @@ export type ModelOverviewSubscription = {
   groups?: string[];
   unlimited?: boolean;
   tokenRateLimits?: TokenRateLimit[];
+  deletionTimestamp?: string;
 };
 
 export type ModelOverviewPolicy = {
@@ -225,6 +226,7 @@ export type ModelOverviewPolicy = {
   conditionType?: string;
   lastTransitionTime?: string;
   groups?: string[];
+  deletionTimestamp?: string;
 };
 
 export type ModelOverviewDetails = {
