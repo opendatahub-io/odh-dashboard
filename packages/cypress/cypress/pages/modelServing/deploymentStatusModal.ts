@@ -63,10 +63,6 @@ class DeploymentStatusModal {
     return this.findDeploymentStatusModal().findByTestId('deployment-log-pane');
   }
 
-  findDeploymentLogLine(text: string) {
-    return this.findDeploymentLogPane().contains(text);
-  }
-
   findDeploymentLogPod() {
     return this.findDeploymentStatusModal().findByTestId('deployment-log-pod');
   }
