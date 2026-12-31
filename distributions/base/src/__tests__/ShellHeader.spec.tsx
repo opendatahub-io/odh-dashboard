@@ -1,20 +1,36 @@
 import * as React from 'react';
 import '@testing-library/jest-dom';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { useExtensions } from '@odh-dashboard/plugin-core';
+import * as branding from '@odh-dashboard/ui-core/utilities/branding';
 import ShellHeader from '../ShellHeader';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
+  ...jest.requireActual('@odh-dashboard/plugin-core'),
   useExtensions: jest.fn(),
-  LazyCodeRefComponent: ({ component: Component }: { component: React.ComponentType }) => (
-    <Component />
-  ),
 }));
+
+const DEFAULT_LOGO = 'Red Hat AI (placeholder)';
 
 const ProjectSelector: React.FC = () => <button>Project selector</button>;
 const UserMenu: React.FC = () => <button>User menu</button>;
+const CustomLogo: React.FC = () => <img src="/custom-logo.svg" alt="Custom brand" />;
+
+const mockBrandExtension = (logoComponent: () => Promise<React.ComponentType>, href?: string) => {
+  jest.mocked(useExtensions).mockImplementation(
+    (guard) =>
+      [
+        {
+          type: 'app.masthead/brand',
+          uid: 'custom-brand',
+          pluginName: 'test',
+          properties: { logoComponent, href },
+        },
+      ].filter((extension) => !guard || guard(extension)) as ReturnType<typeof useExtensions>,
+  );
+};
 
 describe('ShellHeader', () => {
   beforeEach(() => {
@@ -31,35 +47,83 @@ describe('ShellHeader', () => {
 
     const logo = screen.getByTestId('masthead-logo');
     expect(logo).toHaveAttribute('href', '/');
-    expect(logo).toContainElement(screen.getByRole('img', { name: 'Red Hat AI (placeholder)' }));
-    expect(screen.getByRole('img', { name: 'Red Hat AI (placeholder)' })).not.toHaveAttribute(
-      'style',
-    );
+    expect(logo).toContainElement(screen.getByRole('img', { name: DEFAULT_LOGO }));
+    expect(screen.getByRole('img', { name: DEFAULT_LOGO })).not.toHaveAttribute('style');
   });
 
-  it('should constrain extension brands while preserving their destination', () => {
-    const CustomLogo: React.FC = () => <img src="/custom-logo.svg" alt="Custom brand" />;
-    jest.mocked(useExtensions).mockImplementation(
-      (guard) =>
-        [
-          {
-            type: 'app.masthead/brand',
-            uid: 'custom-brand',
-            pluginName: 'test',
-            properties: { logoComponent: CustomLogo, href: '/custom-home' },
-          },
-        ].filter((extension) => !guard || guard(extension)) as ReturnType<typeof useExtensions>,
-    );
+  it('should constrain extension brands while preserving their destination', async () => {
+    mockBrandExtension(() => Promise.resolve(CustomLogo), '/custom-home');
     render(
       <MemoryRouter>
         <ShellHeader />
       </MemoryRouter>,
     );
 
+    const logo = await screen.findByRole('img', { name: 'Custom brand' });
     expect(screen.getByTestId('masthead-logo')).toHaveAttribute('href', '/custom-home');
-    expect(screen.getByTestId('masthead-logo')).toContainElement(
-      screen.getByRole('img', { name: 'Custom brand' }),
+    expect(screen.getByTestId('masthead-logo')).toContainElement(logo);
+  });
+
+  describe('while a brand extension loads', () => {
+    let finishLoading: () => void;
+
+    const renderLoading = (brand?: branding.PageBranding) => {
+      jest.replaceProperty(branding, 'PAGE_BRANDING', brand);
+      const loading = new Promise<React.ComponentType>((resolve) => {
+        finishLoading = () => resolve(CustomLogo);
+      });
+      mockBrandExtension(() => loading);
+      render(
+        <MemoryRouter>
+          <ShellHeader />
+        </MemoryRouter>,
+      );
+    };
+
+    afterEach(() => {
+      jest.restoreAllMocks();
+    });
+
+    it.each([
+      { name: 'a light logo', brand: { logoLight: '/branding/logo-light.svg?v=1' } },
+      { name: 'a dark logo', brand: { logoDark: '/branding/logo-dark.svg?v=2' } },
+    ])('should show nothing on a page whose brand has $name', async ({ brand }) => {
+      renderLoading(brand);
+      expect(screen.getByTestId('masthead-logo')).toBeEmptyDOMElement();
+
+      await act(async () => finishLoading());
+      expect(screen.getByRole('img', { name: 'Custom brand' })).toBeInTheDocument();
+    });
+
+    it.each([
+      { name: 'without a brand', brand: undefined },
+      { name: 'whose brand has no logo', brand: { appName: 'Acme AI' } },
+    ])('should show the default logo on a page $name', async ({ brand }) => {
+      renderLoading(brand);
+      expect(screen.getByTestId('masthead-logo')).toContainElement(
+        screen.getByRole('img', { name: DEFAULT_LOGO }),
+      );
+
+      await act(async () => finishLoading());
+      expect(screen.queryByRole('img', { name: DEFAULT_LOGO })).not.toBeInTheDocument();
+      expect(screen.getByRole('img', { name: 'Custom brand' })).toBeInTheDocument();
+    });
+  });
+
+  it('should show its default logo on a page with a brand when no extension provides one', () => {
+    jest.replaceProperty(branding, 'PAGE_BRANDING', {
+      appName: 'Acme AI',
+      logoLight: '/branding/logo-light.svg?v=1',
+    });
+    render(
+      <MemoryRouter>
+        <ShellHeader />
+      </MemoryRouter>,
     );
+    expect(screen.getByTestId('masthead-logo')).toContainElement(
+      screen.getByRole('img', { name: DEFAULT_LOGO }),
+    );
+    jest.restoreAllMocks();
   });
 
   it('should cycle keyboard focus through appearance settings and restore it on Escape', async () => {
@@ -96,7 +160,7 @@ describe('ShellHeader', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('should keep leading extensions separate from the right-aligned utility group', () => {
+  it('should keep leading extensions separate from the right-aligned utility group', async () => {
     jest.mocked(useExtensions).mockImplementation(
       (guard) =>
         [
@@ -104,13 +168,21 @@ describe('ShellHeader', () => {
             type: 'app.masthead/toolbar-item',
             uid: 'project-selector',
             pluginName: 'rhaii',
-            properties: { id: 'selector', component: ProjectSelector, position: 'leading' },
+            properties: {
+              id: 'selector',
+              component: () => Promise.resolve(ProjectSelector),
+              position: 'leading',
+            },
           },
           {
             type: 'app.masthead/toolbar-item',
             uid: 'user-menu',
             pluginName: 'rhaii',
-            properties: { id: 'user-menu', component: UserMenu, position: 'trailing' },
+            properties: {
+              id: 'user-menu',
+              component: () => Promise.resolve(UserMenu),
+              position: 'trailing',
+            },
           },
         ].filter((extension) => !guard || guard(extension)) as ReturnType<typeof useExtensions>,
     );
@@ -120,7 +192,7 @@ describe('ShellHeader', () => {
       </MemoryRouter>,
     );
     expect(screen.getByTestId('masthead-leading-group')).toContainElement(
-      screen.getByRole('button', { name: 'Project selector' }),
+      await screen.findByRole('button', { name: 'Project selector' }),
     );
     expect(screen.getByTestId('masthead-utility-group')).toContainElement(
       screen.getByRole('button', { name: 'User menu' }),

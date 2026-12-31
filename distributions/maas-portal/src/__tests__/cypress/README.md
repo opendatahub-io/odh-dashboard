@@ -1,6 +1,6 @@
 # MaaS Portal Cypress Tests
 
-These mocked browser tests exercise the assembled Grid portal: Model endpoints, Model access, navigation, API keys, consumer subscriptions, and observability. Cypress intercepts supply service responses; unmatched fetch/XHR requests fail the test.
+These mocked browser tests exercise the assembled Grid portal: Model endpoints, Model access, navigation, the masthead brand, API keys, consumer subscriptions, and observability. Cypress intercepts supply service responses; unmatched fetch/XHR requests fail the test.
 
 BFF behavior is covered by the MaaS and GenAI modules' own tests. The portal suite does not start BFFs or verify deployed authentication, persistent API-key writes, real inference, or live metrics.
 

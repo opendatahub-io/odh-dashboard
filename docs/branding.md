@@ -225,8 +225,9 @@ In the browser:
   with no error in the console; only non-blank strings are kept. The shared reader is in ui-core under
   its own import path (`@odh-dashboard/ui-core/utilities/branding`), not in the utilities barrel.
 - The dashboard masthead reads the brand in the dashboard's own header; the MaaS portal reads it through
-  the existing `app.masthead/brand` extension point. The shared shell does not read the brand; it only
-  falls back to its default logo.
+  the existing `app.masthead/brand` extension point. The shared shell has no brand logic: it only falls
+  back to its default logo, and checks whether the page has a brand logo so that the default does not show
+  first.
 - Masthead: the brand logo for the current theme (a missing logo of the pair falls back to the other in
   the browser too, as a guard), else the stock logo. A logo wider than the masthead allows gets smaller
   and keeps its shape. The alt text is the block's `logoAltText` when there is one, else the visible
@@ -234,9 +235,11 @@ In the browser:
 - A brand logo that cannot be loaded gives way to the stock logo, in the masthead and the About dialog,
   until the page is reloaded; the brand's logo for the other theme is not used instead, because it can be
   invisible on this background. A page that was open during a reset can still ask for the removed logos.
-- Portal logo alt text: the brand's name, else `MaaS Portal`, as a default: UX decides the portal's
-  default alt text. UX also decides the portal logo's height cap (36 px is the value used so far). While
-  the masthead extension loads: nothing when the page has a brand logo, else the shell's default logo.
+- Portal logo alt text: the block's `logoAltText`, else the brand's name, else `MaaS Portal`, as a
+  default: UX decides the portal's default alt text. The shell's default logo keeps its own alt text when
+  the block has neither. UX also decides the portal logo's height cap (36 px is the value used so far).
+  While the masthead extension loads: nothing when the page has a brand logo, else the shell's default
+  logo.
 - Logos and previews are shown only through `<img src>` (PatternFly Brand), never as inline SVG,
   `<object>`, `<iframe>` or `dangerouslySetInnerHTML`.
 
