@@ -1,7 +1,45 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
+import {
+  Dropdown,
+  DropdownItem,
+  DropdownList,
+  ExpandableSection,
+  MenuToggle,
+} from '@patternfly/react-core';
 import '@testing-library/jest-dom';
 import ContentModal, { ButtonAction } from '../ContentModal';
+import { useModalMenuContext } from '../ModalMenuContext';
+
+const MenuContextProbe: React.FC = () => {
+  const menuContext = useModalMenuContext();
+  const [targetId, setTargetId] = React.useState('');
+  React.useLayoutEffect(() => {
+    setTargetId(menuContext?.getMenuAppendTo().id ?? '');
+  }, [menuContext]);
+  return <span data-testid="menu-target">{targetId}</span>;
+};
+
+const ModalDropdown: React.FC = () => {
+  const [isOpen, setIsOpen] = React.useState(true);
+  const menuContext = useModalMenuContext();
+  return (
+    <Dropdown
+      isOpen={isOpen}
+      onOpenChange={setIsOpen}
+      popperProps={{ appendTo: menuContext?.getMenuAppendTo }}
+      toggle={(toggleRef) => (
+        <MenuToggle ref={toggleRef} isExpanded={isOpen} data-testid="menu-toggle">
+          Options
+        </MenuToggle>
+      )}
+    >
+      <DropdownList>
+        <DropdownItem>Option</DropdownItem>
+      </DropdownList>
+    </Dropdown>
+  );
+};
 
 describe('ContentModal', () => {
   const mockOnClose = jest.fn();
@@ -180,4 +218,194 @@ describe('ContentModal', () => {
     expect(screen.getByTestId('content-modal')).toHaveClass('odh-content-modal--wrap-title');
     expect(screen.getByText(longTitle)).toBeInTheDocument();
   });
+
+  it('should open by default and render no dialog when isOpen is false', () => {
+    const { rerender } = render(
+      <ContentModal title="Test Modal" onClose={mockOnClose} isOpen={false} />,
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    rerender(<ContentModal title="Test Modal" onClose={mockOnClose} />);
+    expect(screen.getByRole('dialog', { name: 'Test Modal' })).toBeInTheDocument();
+  });
+
+  it('should render children in the modal body, with contents taking precedence', () => {
+    const { rerender } = render(
+      <ContentModal title="Test Modal" onClose={mockOnClose} bodyLabel="Modal body">
+        Child content
+      </ContentModal>,
+    );
+    expect(screen.getByLabelText('Modal body')).toHaveTextContent('Child content');
+    expect(screen.getByLabelText('Modal body')).toHaveClass('odh-modal__content-height');
+
+    rerender(
+      <ContentModal
+        title="Test Modal"
+        onClose={mockOnClose}
+        bodyLabel="Modal body"
+        contents="Contents prop"
+      >
+        Child content
+      </ContentModal>,
+    );
+    expect(screen.getByLabelText('Modal body')).toHaveTextContent('Contents prop');
+    expect(screen.queryByText('Child content')).not.toBeInTheDocument();
+  });
+
+  it('should provide the focus-trap element containing the dialog as the menu target', () => {
+    render(
+      <ContentModal title="Test Modal" onClose={mockOnClose}>
+        <MenuContextProbe />
+      </ContentModal>,
+    );
+    const id = screen.getByTestId('menu-target').textContent;
+    expect(id).toBeTruthy();
+    expect(document.getElementById(id)).toContainElement(screen.getByRole('dialog'));
+  });
+
+  it('should return undefined menu context outside ContentModal', () => {
+    const { result } = renderHook(useModalMenuContext);
+    expect(result.current).toBeUndefined();
+  });
+
+  it.each(['default', 'typeahead'] as const)(
+    'should leave the modal open on Escape with an expanded %s menu toggle',
+    (variant) => {
+      const { rerender } = render(
+        <ContentModal title="Test Modal" onClose={mockOnClose}>
+          <MenuToggle variant={variant} isExpanded>
+            Options
+          </MenuToggle>
+        </ContentModal>,
+      );
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      expect(mockOnClose).not.toHaveBeenCalled();
+
+      rerender(
+        <ContentModal title="Test Modal" onClose={mockOnClose}>
+          <MenuToggle variant={variant} isExpanded={false}>
+            Options
+          </MenuToggle>
+        </ContentModal>,
+      );
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+      expect(mockOnClose).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('should close an actual dropdown on the first Escape and the modal on the second', () => {
+    render(
+      <ContentModal title="Test Modal" onClose={mockOnClose}>
+        <ModalDropdown />
+      </ContentModal>,
+    );
+    const toggle = screen.getByTestId('menu-toggle');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(mockOnClose).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(toggle, { key: 'Escape' });
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('should close on Escape when an expanded section is not a menu', () => {
+    render(
+      <ContentModal title="Test Modal" onClose={mockOnClose}>
+        <ExpandableSection isExpanded toggleText="Details">
+          Expanded content
+        </ExpandableSection>
+      </ContentModal>,
+    );
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('should replace default Escape behavior with the caller handler', () => {
+    const onEscapePress = jest.fn();
+    render(<ContentModal title="Test Modal" onClose={mockOnClose} onEscapePress={onEscapePress} />);
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    expect(onEscapePress).toHaveBeenCalledTimes(1);
+    expect(onEscapePress).toHaveBeenCalledWith(expect.objectContaining({ key: 'Escape' }));
+    expect(mockOnClose).not.toHaveBeenCalled();
+  });
+
+  it('should pass elementToFocus through to PatternFly', () => {
+    render(
+      <ContentModal title="Test Modal" onClose={mockOnClose} elementToFocus="#initial-focus">
+        <button id="initial-focus" type="button">
+          Focus me
+        </button>
+      </ContentModal>,
+    );
+    act(() => jest.runOnlyPendingTimers());
+    expect(screen.getByRole('button', { name: 'Focus me' })).toHaveFocus();
+  });
+
+  it('should render the submit-cancel footer with shared actions and error feedback', () => {
+    const onSubmit = jest.fn();
+    render(
+      <ContentModal
+        title="Test Modal"
+        onClose={mockOnClose}
+        footerVariant="submit-cancel"
+        submitCancelProps={{ submitLabel: 'Save', onSubmit, onCancel: mockOnClose }}
+        error={new Error('Save failed')}
+        alertTitle="Unable to save"
+        alertLinks={<a href="/help">Help</a>}
+        buttonActions={[{ label: 'Unused action', onClick: jest.fn() }]}
+      />,
+    );
+    fireEvent.click(screen.getByTestId('modal-submit-button'));
+    fireEvent.click(screen.getByTestId('modal-cancel-button'));
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId('error-message-alert')).toHaveTextContent('Save failed');
+    expect(screen.getByTestId('error-message-alert')).toHaveTextContent('Unable to save');
+    expect(screen.getByRole('link', { name: 'Help' })).toHaveAttribute('href', '/help');
+    expect(screen.queryByRole('button', { name: 'Unused action' })).not.toBeInTheDocument();
+  });
+
+  it('should omit actions and error feedback with the none footer variant', () => {
+    render(
+      <ContentModal
+        title="Test Modal"
+        onClose={mockOnClose}
+        footerVariant="none"
+        error="Hidden error"
+        buttonActions={[{ label: 'Unused action', onClick: jest.fn() }]}
+      />,
+    );
+    expect(screen.queryByRole('contentinfo')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('error-message-alert')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Unused action' })).not.toBeInTheDocument();
+  });
+
+  it('should render custom footer content', () => {
+    render(
+      <ContentModal
+        title="Test Modal"
+        onClose={mockOnClose}
+        footerVariant="custom"
+        footer={
+          <button type="button" onClick={mockOnClose}>
+            Done
+          </button>
+        }
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(mockOnClose).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['submit-cancel', 'custom'] as const)(
+    'should omit the %s footer when its configuration is absent',
+    (footerVariant) => {
+      render(
+        <ContentModal title="Test Modal" onClose={mockOnClose} footerVariant={footerVariant} />,
+      );
+      expect(screen.queryByTestId('modal-submit-button')).not.toBeInTheDocument();
+      expect(screen.getAllByRole('button')).toHaveLength(1); // Header close button only.
+    },
+  );
 });

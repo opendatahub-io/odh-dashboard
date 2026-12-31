@@ -79,6 +79,8 @@ export type { ApplicationsPageProps } from './components/ApplicationsPage';
 
 export { default as ContentModal } from './components/ContentModal';
 export type { ButtonAction } from './components/ContentModal';
+export { ModalMenuContext, useModalMenuContext } from './components/ModalMenuContext';
+export type { ModalMenuContextValue } from './components/ModalMenuContext';
 
 export { default as DeleteModal } from './components/DeleteModal';
 
