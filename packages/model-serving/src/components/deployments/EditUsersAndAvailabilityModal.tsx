@@ -1,5 +1,6 @@
 import React from 'react';
 import { Form, Spinner } from '@patternfly/react-core';
+import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { useAccessReview, useHostApiInfra } from '@odh-dashboard/plugin-core';
 import ContentModal from '@odh-dashboard/ui-core/components/ContentModal';
 import { LABEL_SELECTOR_DASHBOARD_RESOURCE } from '@odh-dashboard/ui-core/utilities';
@@ -22,10 +23,14 @@ import { useWizardFieldPostDeploy } from '../deploymentWizard/deploying/useWizar
 const modalTitle = 'Edit Users & Availability';
 const modalTestId = 'edit-users-and-availability-modal';
 
-type AvailabilityModalProps = {
+export type UserAccessEditSelection = {
   deployment: Deployment;
   editor: AvailabilityEditor;
-  onClose: () => void;
+  entryPoint: 'pencil' | 'row_menu';
+};
+
+type AvailabilityModalProps = Pick<UserAccessEditSelection, 'deployment' | 'editor'> & {
+  onOutcome: (outcome: TrackingOutcome, success: boolean) => void;
 };
 
 const EditUsersAndAvailabilityContent: React.FC<
@@ -33,7 +38,7 @@ const EditUsersAndAvailabilityContent: React.FC<
     initialData: InitialWizardFormData;
     authTokensAvailable: boolean;
   }
-> = ({ deployment, editor, initialData, authTokensAvailable, onClose }) => {
+> = ({ deployment, editor, initialData, authTokensAvailable, onOutcome }) => {
   const { getSecretsByLabel } = useHostApiInfra();
   const [externalData, setExternalData] = React.useState<ExternalDataMap>({});
   const [editedFields, setEditedFields] = React.useState<ReadonlySet<string>>(() => new Set());
@@ -155,7 +160,7 @@ const EditUsersAndAvailabilityContent: React.FC<
 
   const close = () => {
     if (!saving.current) {
-      onClose();
+      onOutcome(TrackingOutcome.cancel, false);
     }
   };
   const save = async () => {
@@ -179,13 +184,15 @@ const EditUsersAndAvailabilityContent: React.FC<
         ),
         listSecrets: (project) => getSecretsByLabel(LABEL_SELECTOR_DASHBOARD_RESOURCE, project),
       });
-      onClose();
     } catch (error) {
       setSaveError(error instanceof Error ? error : new Error(String(error)));
+      onOutcome(TrackingOutcome.submit, false);
+      return;
     } finally {
       saving.current = false;
       setIsSaving(false);
     }
+    onOutcome(TrackingOutcome.submit, true);
   };
 
   return (
@@ -251,7 +258,7 @@ const EditUsersAndAvailabilityContent: React.FC<
 const EditUsersAndAvailabilityModal: React.FC<AvailabilityModalProps> = ({
   deployment,
   editor,
-  onClose,
+  onOutcome,
 }) => {
   const [canListSecrets, secretAccessLoaded] = useAccessReview({
     resource: 'secrets',
@@ -264,6 +271,7 @@ const EditUsersAndAvailabilityModal: React.FC<AvailabilityModalProps> = ({
   );
   const loadError = errors?.[0];
   const isLoading = !loadError && (!loaded || !secretAccessLoaded);
+  const cancel = () => onOutcome(TrackingOutcome.cancel, false);
 
   return !isLoading && formData ? (
     <EditUsersAndAvailabilityContent
@@ -271,16 +279,16 @@ const EditUsersAndAvailabilityModal: React.FC<AvailabilityModalProps> = ({
       editor={editor}
       initialData={formData}
       authTokensAvailable={authTokensAvailable === true}
-      onClose={onClose}
+      onOutcome={onOutcome}
     />
   ) : (
     <ContentModal
       title={modalTitle}
       dataTestId={modalTestId}
       variant="large"
-      onClose={onClose}
+      onClose={cancel}
       contents={isLoading ? <Spinner aria-label="Loading deployment settings" /> : null}
-      buttonActions={[{ label: 'Cancel', onClick: onClose, variant: 'link' }]}
+      buttonActions={[{ label: 'Cancel', onClick: cancel, variant: 'link' }]}
       error={isLoading ? undefined : loadError ?? 'Deployment settings are unavailable.'}
       alertTitle="Unable to load deployment settings"
     />

@@ -1,10 +1,12 @@
 import React from 'react';
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { TrackingOutcome as mockTrackingOutcome } from '@odh-dashboard/analytics/types';
 import { TrackingProvider } from '../../../__tests__/TrackingProvider';
 import { mockInferenceServiceK8sResource } from '../../../__mocks__/mockInferenceServiceK8sResource';
 import type { Deployment } from '../../../../extension-points';
 import DeploymentsTable from '../DeploymentsTable';
+import type { UserAccessEditSelection } from '../EditUsersAndAvailabilityModal';
 import type { AvailabilityEditor } from '../saveUsersAndAvailability';
 
 jest.mock('@odh-dashboard/plugin-core', () => ({
@@ -41,15 +43,32 @@ jest.mock('../row/DeploymentsTableRow', () => ({
   }: {
     deployment: Deployment;
     onDelete: () => void;
-    onEditUserAccess: (selection: { deployment: Deployment; editor: AvailabilityEditor }) => void;
+    onEditUserAccess: (selection: UserAccessEditSelection) => void;
   }) => (
     <tr>
       <td>
         <button onClick={onDelete}>Delete deployment</button>
         <button
-          onClick={() => onEditUserAccess({ deployment: model, editor: mockAvailabilityEditor })}
+          onClick={() =>
+            onEditUserAccess({
+              deployment: model,
+              editor: mockAvailabilityEditor,
+              entryPoint: 'pencil',
+            })
+          }
         >
           Edit User access
+        </button>
+        <button
+          onClick={() =>
+            onEditUserAccess({
+              deployment: model,
+              editor: mockAvailabilityEditor,
+              entryPoint: 'row_menu',
+            })
+          }
+        >
+          User access menu
         </button>
       </td>
     </tr>
@@ -58,10 +77,20 @@ jest.mock('../row/DeploymentsTableRow', () => ({
 
 jest.mock('../EditUsersAndAvailabilityModal', () => ({
   __esModule: true,
-  default: ({ deployment: model, onClose }: { deployment: Deployment; onClose: () => void }) => (
+  default: ({
+    deployment: model,
+    onOutcome,
+  }: {
+    deployment: Deployment;
+    onOutcome: (outcome: mockTrackingOutcome, success: boolean) => void;
+  }) => (
     <div role="dialog">
       <p>{model.model.metadata.name}</p>
-      <button onClick={onClose}>Close access editor</button>
+      <button onClick={() => onOutcome(mockTrackingOutcome.submit, true)}>Save access</button>
+      <button onClick={() => onOutcome(mockTrackingOutcome.submit, false)}>Fail access save</button>
+      <button onClick={() => onOutcome(mockTrackingOutcome.cancel, false)}>
+        Close access editor
+      </button>
     </div>
   ),
 }));
@@ -137,4 +166,33 @@ describe('DeploymentsTable tracking', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close access editor' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
+
+  it.each([
+    ['Edit User access', 'Save access', 'pencil', 'submit', true, false],
+    ['User access menu', 'Fail access save', 'row_menu', 'submit', false, true],
+    ['User access menu', 'Close access editor', 'row_menu', 'cancel', false, false],
+  ] as const)(
+    'should record %s followed by %s once',
+    (openLabel, actionLabel, entryPoint, outcome, success, remainsOpen) => {
+      const trackEvent = jest.fn();
+      render(
+        <TrackingProvider trackEvent={trackEvent}>
+          <DeploymentsTable deployments={[deployment]} loaded />
+        </TrackingProvider>,
+      );
+
+      fireEvent.click(screen.getByRole('button', { name: openLabel }));
+      expect(trackEvent).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: actionLabel }));
+
+      expect(trackEvent).toHaveBeenCalledTimes(1);
+      expect(trackEvent).toHaveBeenCalledWith('Model User Access Updated', {
+        source: 'user_access_editor',
+        entryPoint,
+        outcome,
+        success,
+      });
+      expect(Boolean(screen.queryByRole('dialog'))).toBe(remainsOpen);
+    },
+  );
 });

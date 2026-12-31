@@ -37,7 +37,7 @@ import DeployedModelsVersion from '../DeployedModelsVersion';
 import ModelServingStopModal from '../ModelServingStopModal';
 import ModelUserAccess, { userAccessColumn } from '../ModelUserAccess';
 import DeploymentStatusModal from '../DeploymentStatusModal';
-import type { AvailabilityEditor } from '../saveUsersAndAvailability';
+import type { UserAccessEditSelection } from '../EditUsersAndAvailabilityModal';
 import {
   useDeploymentExtension,
   useResolvedDeploymentExtension,
@@ -68,7 +68,7 @@ export const DeploymentRow: React.FC<{
   deployment: Deployment;
   platformColumns: DeploymentsTableColumn[];
   onDelete: (deployment: Deployment) => void;
-  onEditUserAccess?: (selection: { deployment: Deployment; editor: AvailabilityEditor }) => void;
+  onEditUserAccess?: (selection: UserAccessEditSelection) => void;
   rowIndex: number;
   showExpandedToggle?: boolean;
   showCapabilities?: boolean;
@@ -120,7 +120,8 @@ export const DeploymentRow: React.FC<{
   );
   const openUserAccess =
     onEditUserAccess && availabilityEditor && canPatchAvailability && !isDeleting
-      ? () => onEditUserAccess({ deployment, editor: availabilityEditor.properties })
+      ? (entryPoint: UserAccessEditSelection['entryPoint']) =>
+          onEditUserAccess({ deployment, editor: availabilityEditor.properties, entryPoint })
       : undefined;
   const isSubscribed = userAccess?.isSubscribed(deployment) ?? false;
   const PendingIndicator = userAccess?.PendingIndicator;
@@ -316,7 +317,10 @@ export const DeploymentRow: React.FC<{
         </Td>
         {showUserAccess && (
           <Td dataLabel={userAccessColumn.label} data-testid="model-user-access">
-            <ModelUserAccess isSubscribed={isSubscribed} onEdit={openUserAccess}>
+            <ModelUserAccess
+              isSubscribed={isSubscribed}
+              onEdit={openUserAccess ? () => openUserAccess('pencil') : undefined}
+            >
               {isSubscribed && PendingIndicator && <PendingIndicator deployment={deployment} />}
             </ModelUserAccess>
           </Td>
@@ -326,7 +330,7 @@ export const DeploymentRow: React.FC<{
             resource={deployment.model}
             items={[
               ...(openUserAccess
-                ? [{ title: userAccessColumn.label, onClick: openUserAccess }]
+                ? [{ title: userAccessColumn.label, onClick: () => openUserAccess('row_menu') }]
                 : []),
               {
                 title: <span data-testid="edit-inference-service-action">Edit</span>,

@@ -12,6 +12,7 @@ export enum ModelServingTrackingEvent {
   VALIDATED_ARGUMENT_SELECTED = 'Model Serving Validated Argument Selected',
   VALIDATED_ARGUMENTS_VIEWED = 'Model Serving Validated Arguments Viewed',
   MODEL_DEPLOYED = 'Model Deployed',
+  USER_ACCESS_UPDATED = 'Model User Access Updated',
 }
 
 export type DeployMethodSelectedProperties = {

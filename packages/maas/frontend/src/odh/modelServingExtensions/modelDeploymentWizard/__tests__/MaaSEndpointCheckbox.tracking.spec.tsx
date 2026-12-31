@@ -168,6 +168,7 @@ describe('MaaSEndpointCheckbox externalDataHook tracking', () => {
           expect.objectContaining({
             outcome: 'submit',
             success: attempt === 'success',
+            source: 'user_access_editor',
             mode: 'edit',
           }),
         );
