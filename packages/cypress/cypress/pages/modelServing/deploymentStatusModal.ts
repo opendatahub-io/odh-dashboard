@@ -19,6 +19,18 @@ class DeploymentStatusModal {
     return modelServingGlobal.findDeploymentStatusModal();
   }
 
+  findDeploymentProgressTab() {
+    return this.findDeploymentStatusModal().findByTestId('deployment-status-progress-tab');
+  }
+
+  findLoadingIndicator(label: string) {
+    return this.findDeploymentStatusModal().findByLabelText(label);
+  }
+
+  findStatusMessage(text: string) {
+    return this.findDeploymentStatusModal().findByText(text, { exact: false });
+  }
+
   findDeploymentEventsTab() {
     return this.findDeploymentStatusModal().findByTestId('deployment-status-events-tab');
   }
