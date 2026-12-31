@@ -2,6 +2,8 @@
 
 These mocked browser tests exercise the assembled Grid portal: Model endpoints, Model access, navigation, API keys, consumer subscriptions, and observability. Cypress intercepts supply service responses; unmatched fetch/XHR requests fail the test.
 
+The Model access tests follow the `maasServiceTemplates` setting in `distribution.yaml`, which is currently disabled for the legacy read-only UI. The template-based tests remain in the suite but are temporarily skipped until runtime feature-flag overrides are supported by the portal bootstrap.
+
 BFF behavior is covered by the MaaS and GenAI modules' own tests. The portal suite does not start BFFs or verify deployed authentication, persistent API-key writes, real inference, or live metrics.
 
 ## Run Locally

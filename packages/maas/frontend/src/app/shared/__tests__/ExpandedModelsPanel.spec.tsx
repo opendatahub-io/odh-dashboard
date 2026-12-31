@@ -32,6 +32,12 @@ describe('ExpandedModelsPanel', () => {
     expect(screen.queryByText(MODEL_DESCRIPTION)).not.toBeInTheDocument();
   });
 
+  it('shows a model description when requested by Model access', () => {
+    render(<ExpandedModelsPanel models={[mockModel()]} showDescription />);
+
+    expect(screen.getByText(MODEL_DESCRIPTION)).toBeInTheDocument();
+  });
+
   it('should not render the resource name when the display name matches the model name', () => {
     render(<ExpandedModelsPanel models={[mockModel({ displayName: 'granite-3-8b-instruct' })]} />);
 

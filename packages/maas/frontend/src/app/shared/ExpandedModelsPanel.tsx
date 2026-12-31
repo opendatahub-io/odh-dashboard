@@ -9,6 +9,7 @@ type ExpandedModelsPanelProps = {
   showTokenLimits?: boolean;
   tokenLimitsLabel?: string;
   testIdResource?: string;
+  showDescription?: boolean;
 };
 
 const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
@@ -16,6 +17,7 @@ const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
   showTokenLimits = true,
   tokenLimitsLabel = 'Token limits',
   testIdResource = 'subscription',
+  showDescription = false,
 }) => (
   <Table
     aria-label={`${testIdResource} models`}
@@ -57,6 +59,7 @@ const ExpandedModelsPanel: React.FC<ExpandedModelsPanelProps> = ({
                   {model.name}
                 </Content>
               )}
+              {showDescription && model.description && <Content>{model.description}</Content>}
             </Td>
             {showTokenLimits && 'tokenRateLimits' in model && (
               <Td

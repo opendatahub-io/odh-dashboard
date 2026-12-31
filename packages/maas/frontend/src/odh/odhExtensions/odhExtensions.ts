@@ -35,6 +35,7 @@ const ODH_EXTENSIONS: ODHExtensions[] = [
     properties: {
       id: MAAS_SERVICE_TEMPLATES,
       featureFlags: [MAAS_SERVICE_TEMPLATES],
+      devFlags: [MAAS_SERVICE_TEMPLATES],
     },
   },
   {
