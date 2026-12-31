@@ -28,10 +28,13 @@ const useBrandingFiles = (stored: BrandingSettings['files']): BrandingFiles => {
     isDual: getStoredCards(stored),
   }));
 
-  const chooseCard: BrandingFiles['chooseCard'] = (section, isDual) =>
-    setFiles((prev) => ({ ...prev, isDual: { ...prev.isDual, [section]: isDual } }));
+  const chooseCard = React.useCallback<BrandingFiles['chooseCard']>(
+    (section, isDual) =>
+      setFiles((prev) => ({ ...prev, isDual: { ...prev.isDual, [section]: isDual } })),
+    [],
+  );
 
-  const chooseFile: BrandingFiles['chooseFile'] = (slot, file) => {
+  const chooseFile = React.useCallback<BrandingFiles['chooseFile']>((slot, file) => {
     setFiles((prev) => {
       const isStoredRemoved = isStoredFileRemoved(prev.edits[slot]);
       return {
@@ -48,20 +51,26 @@ const useBrandingFiles = (stored: BrandingSettings['files']): BrandingFiles => {
           : prev;
       }),
     );
-  };
+  }, []);
 
-  const removeFile: BrandingFiles['removeFile'] = (slot) =>
-    setFiles((prev) => {
-      const edit = prev.edits[slot];
-      const isTakenBack = !!edit && !isStoredFileRemoved(edit);
-      return { ...prev, edits: { ...prev.edits, [slot]: isTakenBack ? undefined : 'remove' } };
-    });
+  const removeFile = React.useCallback<BrandingFiles['removeFile']>(
+    (slot) =>
+      setFiles((prev) => {
+        const edit = prev.edits[slot];
+        const isTakenBack = !!edit && !isStoredFileRemoved(edit);
+        return { ...prev, edits: { ...prev.edits, [slot]: isTakenBack ? undefined : 'remove' } };
+      }),
+    [],
+  );
 
-  const resetFiles: BrandingFiles['resetFiles'] = (newStored, shouldKeepCards = false) =>
-    setFiles((prev) => ({
-      edits: {},
-      isDual: shouldKeepCards ? prev.isDual : getStoredCards(newStored),
-    }));
+  const resetFiles = React.useCallback<BrandingFiles['resetFiles']>(
+    (newStored, shouldKeepCards = false) =>
+      setFiles((prev) => ({
+        edits: {},
+        isDual: shouldKeepCards ? prev.isDual : getStoredCards(newStored),
+      })),
+    [],
+  );
 
   return { files, chooseCard, chooseFile, removeFile, resetFiles };
 };

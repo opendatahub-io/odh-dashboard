@@ -18,4 +18,17 @@ describe('useBrandingFiles', () => {
       favicon: 'remove',
     });
   });
+
+  it('should return the same functions after a change', () => {
+    const renderResult = testHook(useBrandingFiles)({});
+    act(() => renderResult.result.current.chooseCard('dashboard', true));
+    expect(renderResult).hookToHaveUpdateCount(2);
+    expect(renderResult).hookToBeStable({
+      files: false,
+      chooseCard: true,
+      chooseFile: true,
+      removeFile: true,
+      resetFiles: true,
+    });
+  });
 });
