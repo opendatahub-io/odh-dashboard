@@ -104,6 +104,70 @@ describe('getLlmdGatewayTrackingProperties', () => {
 });
 
 describe('extractLlmdDeploymentTrackingProperties', () => {
+  const fastConfig = {
+    apiVersion: 'serving.kserve.io/v1alpha2',
+    kind: 'LLMInferenceServiceConfig',
+    metadata: {
+      name: 'fast-accelerator',
+      annotations: {
+        'opendatahub.io/support-status': 'unsupported',
+        'opendatahub.io/fast-version': '2',
+        'opendatahub.io/runtime-version': '0.11.0+rhai5',
+      },
+    },
+  };
+  const staleConfig = {
+    ...fastConfig,
+    metadata: { name: 'stale-config', annotations: { 'opendatahub.io/runtime-version': '1.0.0' } },
+  };
+  const expectedRuntime = {
+    runtimeResourceType: 'llm-inference-service-config',
+    supportStatus: 'unsupported',
+    isFastRhaiisBuild: true,
+    rhaiisVersion: '0.11.0+rhai5',
+  };
+
+  it('should use simple vLLM runtime metadata instead of a stale accelerator selection', () => {
+    expect(
+      extractLlmdDeploymentTrackingProperties(
+        wizardState({
+          deploymentMethod: { method: 'llm-inference-service-simple-vllm' },
+          modelServer: { data: { selection: { template: fastConfig } } },
+          [ACCELERATOR_CONFIG_FIELD_ID]: { selectedConfig: staleConfig },
+        }),
+      ),
+    ).toMatchObject(expectedRuntime);
+  });
+
+  it('should use the composable accelerator instead of stale model-server state', () => {
+    expect(
+      extractLlmdDeploymentTrackingProperties(
+        wizardState({
+          deploymentMethod: { method: 'llm-inference-service-llmd' },
+          modelServer: { data: { selection: { template: staleConfig } } },
+          [ACCELERATOR_CONFIG_FIELD_ID]: { selectedConfig: fastConfig },
+        }),
+      ),
+    ).toMatchObject({ ...expectedRuntime, isDefaultAccelerator: false });
+  });
+
+  it.each([
+    { selectedConfig: ACCELERATOR_CONFIG_DEFAULT },
+    { configRef: 'unresolved' },
+    { selectedConfig: { ...fastConfig, kind: 'Template' } },
+    undefined,
+  ])('should omit runtime metadata for composable selection %p', (accelerator) => {
+    const properties = extractLlmdDeploymentTrackingProperties(
+      wizardState({
+        deploymentMethod: { method: 'llm-inference-service-llmd' },
+        [CUSTOM_TOPOLOGY_CONFIG_FIELD_ID]: { selectedConfig: fastConfig },
+        [ACCELERATOR_CONFIG_FIELD_ID]: accelerator,
+      }),
+    );
+    for (const property of Object.keys(expectedRuntime)) {
+      expect(properties).not.toHaveProperty(property);
+    }
+  });
   it('should return empty properties when the gateway field is absent', () => {
     expect(extractLlmdDeploymentTrackingProperties(wizardState({}))).toEqual({});
   });

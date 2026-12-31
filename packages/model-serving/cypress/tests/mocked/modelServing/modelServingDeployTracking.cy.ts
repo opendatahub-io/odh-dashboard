@@ -49,7 +49,7 @@ import {
   ModelTypeLabel,
 } from '@odh-dashboard/cypress/cypress/utils/modelServingConstants';
 
-const initIntercepts = () => {
+const initIntercepts = (fast = false) => {
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -143,9 +143,34 @@ const initIntercepts = () => {
 
   cy.interceptK8sList(
     TemplateModel,
-    mockK8sResourceList(mockStandardModelServingTemplateK8sResources(), {
-      namespace: 'opendatahub',
-    }),
+    mockK8sResourceList(
+      mockStandardModelServingTemplateK8sResources().map((template) => {
+        if (!fast || template.metadata.name !== 'template-5') {
+          return template;
+        }
+        const [runtime, ...rest] = template.objects;
+        return {
+          ...template,
+          objects: [
+            {
+              ...runtime,
+              metadata: {
+                ...runtime.metadata,
+                annotations: {
+                  ...runtime.metadata.annotations,
+                  'opendatahub.io/support-status': 'unsupported',
+                  'opendatahub.io/unsupported-status-accepted': 'true',
+                  'opendatahub.io/fast-version': '2',
+                  'opendatahub.io/runtime-version': '0.11.0+rhai5',
+                },
+              },
+            },
+            ...rest,
+          ],
+        };
+      }),
+      { namespace: 'opendatahub' },
+    ),
   );
 
   cy.interceptK8sList(ProjectModel, mockK8sResourceList([mockProjectK8sResource({})]));
@@ -241,72 +266,103 @@ const initIntercepts = () => {
 };
 
 describe('Model Deployment Tracking Events', () => {
-  it('should fire Model Deployed event on successful deployment', () => {
-    initIntercepts();
-    cy.interceptK8sList(
-      { model: InferenceServiceModel, ns: 'test-project' },
-      mockK8sResourceList([mockInferenceServiceK8sResource({})]),
-    );
-    cy.interceptK8sList(
-      { model: ServingRuntimeModel, ns: 'test-project' },
-      mockK8sResourceList([mockServingRuntimeK8sResource({})]),
-    );
+  [false, true].forEach((fast) => {
+    it(`should track successful deployment runtime metadata (fast=${fast})`, () => {
+      initIntercepts(fast);
+      cy.interceptK8sList(
+        { model: InferenceServiceModel, ns: 'test-project' },
+        mockK8sResourceList([mockInferenceServiceK8sResource({})]),
+      );
+      cy.interceptK8sList(
+        { model: ServingRuntimeModel, ns: 'test-project' },
+        mockK8sResourceList([mockServingRuntimeK8sResource({})]),
+      );
 
-    modelServingGlobal.visit('test-project');
-    modelServingGlobal.findDeployModelButton().click();
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.findDeployModelButton().click();
 
-    // Step 1: Model source — select generative model with existing connection
-    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).should('exist').click();
-    modelServingWizard
-      .findModelLocationSelectOption(ModelLocationSelectOption.EXISTING)
-      .should('exist')
-      .click();
-    modelServingWizard.findExistingConnectionSelect().click();
-    modelServingWizard
-      .findExistingConnectionSelectOption('Test URI Secret')
-      .should('exist')
-      .click();
-    modelServingWizard.findNextButton().should('be.enabled').click();
+      // Step 1: Model source — select generative model with existing connection
+      modelServingWizard
+        .findModelTypeSelectOption(ModelTypeLabel.GENERATIVE)
+        .should('exist')
+        .click();
+      modelServingWizard
+        .findModelLocationSelectOption(ModelLocationSelectOption.EXISTING)
+        .should('exist')
+        .click();
+      modelServingWizard.findExistingConnectionSelect().click();
+      modelServingWizard
+        .findExistingConnectionSelectOption('Test URI Secret')
+        .should('exist')
+        .click();
+      modelServingWizard.findNextButton().should('be.enabled').click();
 
-    // Step 2: Model deployment — mirrors the passing pattern from modelServingDeploy.cy.ts
-    modelServingWizard.findModelDeploymentStep().should('be.enabled');
-    modelServingWizard.findNextButton().should('be.disabled');
-    modelServingWizard.findModelDeploymentNameInput().type('test-model');
-    modelServingWizard.selectDeploymentMethodByKey('legacy');
-    modelServingWizard.findModelServerAutoSelectRadio().should('not.be.checked');
-    modelServingWizard
-      .findServingRuntimeTemplateSearchSelector()
-      .should('contain.text', 'Select a serving runtime template');
-    modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
-    modelServingWizard.selectGlobalScopedTemplateOption('vLLM NVIDIA');
-    modelServingWizard.findNextButton().should('be.enabled').click();
+      // Step 2: Model deployment — mirrors the passing pattern from modelServingDeploy.cy.ts
+      modelServingWizard.findModelDeploymentStep().should('be.enabled');
+      modelServingWizard.findNextButton().should('be.disabled');
+      modelServingWizard.findModelDeploymentNameInput().type('test-model');
+      modelServingWizard.selectDeploymentMethodByKey('legacy');
+      modelServingWizard.findModelServerAutoSelectRadio().should('not.be.checked');
+      modelServingWizard
+        .findServingRuntimeTemplateSearchSelector()
+        .should('contain.text', 'Select a serving runtime template');
+      modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+      modelServingWizard.selectGlobalScopedTemplateOption('vLLM NVIDIA');
+      modelServingWizard.findNextButton().should('be.enabled').click();
 
-    // Step 3: Advanced options — enable external route for token auth
-    modelServingWizard.findExternalRouteCheckbox().click();
-    modelServingWizard.findNextButton().should('be.enabled').click();
+      // Step 3: Advanced options — enable external route for token auth
+      modelServingWizard.findExternalRouteCheckbox().click();
+      modelServingWizard.findNextButton().should('be.enabled').click();
 
-    // Step 4: Review & Deploy
+      // Step 4: Review & Deploy
 
-    // Step 4: Review — stub window.analytics.track to capture tracking events in non-dev builds
-    cy.window().then((win) => {
-      Object.defineProperty(win, 'analytics', {
-        value: { track: cy.stub().as('analyticsTrack') },
-        writable: true,
-        configurable: true,
+      // Step 4: Review — stub window.analytics.track to capture tracking events in non-dev builds
+      cy.window().then((win) => {
+        Object.defineProperty(win, 'analytics', {
+          value: { track: cy.stub().as('analyticsTrack') },
+          writable: true,
+          configurable: true,
+        });
+      });
+
+      modelServingWizard.findSubmitButton().click();
+
+      // Two InferenceService POSTs: first is a dry-run validation, second is the actual create
+      cy.wait('@createInferenceService');
+      cy.wait('@createInferenceService');
+
+      cy.get('@analyticsTrack').should(
+        'be.calledWithMatch',
+        'Model Deployed',
+        Cypress.sinon.match({
+          deploymentMethod: 'legacy',
+          outcome: 'submit',
+          success: true,
+          runtimeResourceType: 'serving-runtime-template',
+          supportStatus: fast ? 'unsupported' : 'supported',
+          isFastRhaiisBuild: fast,
+          rhaiisVersion: fast ? '0.11.0+rhai5' : '1.0.0',
+        }),
+      );
+      cy.get('@analyticsTrack').then((trackStub) => {
+        const call = trackStub
+          .getCalls()
+          .find(
+            ({ args }: { args: [string, Record<string, unknown>] }) => args[0] === 'Model Deployed',
+          );
+        expect(call).not.to.equal(undefined);
+        expect(JSON.stringify(call?.args[1])).not.to.include('template-5');
+        expect(JSON.stringify(call?.args[1])).not.to.include('vLLM NVIDIA');
+        for (const key of [
+          'runtime',
+          'servingRuntimeName',
+          'servingRuntimeTemplateId',
+          'acceleratorConfigurationId',
+        ]) {
+          expect(call?.args[1]).not.to.have.property(key);
+        }
       });
     });
-
-    modelServingWizard.findSubmitButton().click();
-
-    // Two InferenceService POSTs: first is a dry-run validation, second is the actual create
-    cy.wait('@createInferenceService');
-    cy.wait('@createInferenceService');
-
-    cy.get('@analyticsTrack').should(
-      'be.calledWithMatch',
-      'Model Deployed',
-      Cypress.sinon.match({ deploymentMethod: 'legacy', outcome: 'submit', success: true }),
-    );
   });
 
   it('should fire Model Deployed cancel event when user exits via ExitDeploymentModal', () => {

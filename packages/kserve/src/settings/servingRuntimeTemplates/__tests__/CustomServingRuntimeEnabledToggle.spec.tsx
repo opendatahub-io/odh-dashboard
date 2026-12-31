@@ -18,13 +18,15 @@ jest.mock('@odh-dashboard/internal/services/templateService', () => ({
   patchTemplateAcceptedAnnotationBackend: jest.fn().mockResolvedValue(undefined),
 }));
 
-jest.mock('@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking', () => ({
-  ...jest.requireActual('@odh-dashboard/model-serving/shared/tracking/limitedSupportTracking'),
-  getResourceVersions: jest.fn(() => ({
-    version: '1.0.0',
-    fastVersion: '2',
-  })),
-}));
+const fastTemplate = mockServingRuntimeTemplateK8sResource({
+  name: 'fast-vllm-template',
+  displayName: 'Fast vLLM Runtime',
+  version: '0.11.0+rhai5',
+  annotations: {
+    'opendatahub.io/support-status': 'unsupported',
+    'opendatahub.io/fast-version': '2',
+  },
+});
 
 let trackEvent: ReturnType<typeof createTestProviders>['tracking']['trackEvent'];
 
@@ -130,15 +132,7 @@ describe('CustomServingRuntimeEnabledToggle', () => {
   });
 
   it('should fire risk accepted event when modal accept is clicked', async () => {
-    const template = mockServingRuntimeTemplateK8sResource({
-      name: 'fast-vllm-template',
-      displayName: 'Fast vLLM Runtime',
-      annotations: {
-        'opendatahub.io/support-status': 'unsupported',
-      },
-    });
-
-    renderWithContext(template);
+    renderWithContext(fastTemplate);
 
     fireEvent.click(screen.getByRole('switch'));
     expect(screen.getByTestId('unsupported-status-acceptance-modal')).toBeInTheDocument();
@@ -149,10 +143,7 @@ describe('CustomServingRuntimeEnabledToggle', () => {
     await waitFor(() => {
       expect(trackEvent).toHaveBeenCalledWith('Model Serving Unsupported Runtime Risk Accepted', {
         runtimeResourceType: 'serving-runtime-template',
-        resourceId: 'fast-vllm-template',
-        resourceName: 'Fast vLLM Runtime',
-        version: '1.0.0',
-        fastVersion: '2',
+        rhaiisVersion: '0.11.0+rhai5',
         outcome: 'submit',
         success: true,
       });
@@ -166,15 +157,7 @@ describe('CustomServingRuntimeEnabledToggle', () => {
   });
 
   it('should fire risk dismissed event with cancel action when modal cancel is clicked', () => {
-    const template = mockServingRuntimeTemplateK8sResource({
-      name: 'fast-vllm-template',
-      displayName: 'Fast vLLM Runtime',
-      annotations: {
-        'opendatahub.io/support-status': 'unsupported',
-      },
-    });
-
-    renderWithContext(template);
+    renderWithContext(fastTemplate);
 
     fireEvent.click(screen.getByRole('switch'));
     expect(screen.getByTestId('unsupported-status-acceptance-modal')).toBeInTheDocument();
@@ -185,25 +168,14 @@ describe('CustomServingRuntimeEnabledToggle', () => {
     expect(screen.queryByTestId('unsupported-status-acceptance-modal')).not.toBeInTheDocument();
     expect(trackEvent).toHaveBeenCalledWith('Model Serving Unsupported Runtime Risk Dismissed', {
       runtimeResourceType: 'serving-runtime-template',
-      resourceId: 'fast-vllm-template',
-      resourceName: 'Fast vLLM Runtime',
-      version: '1.0.0',
-      fastVersion: '2',
+      rhaiisVersion: '0.11.0+rhai5',
       dismissAction: 'cancel',
       outcome: 'cancel',
     });
   });
 
   it('should fire risk dismissed event with close action when modal close control is used', () => {
-    const template = mockServingRuntimeTemplateK8sResource({
-      name: 'fast-vllm-template',
-      displayName: 'Fast vLLM Runtime',
-      annotations: {
-        'opendatahub.io/support-status': 'unsupported',
-      },
-    });
-
-    renderWithContext(template);
+    renderWithContext(fastTemplate);
 
     fireEvent.click(screen.getByRole('switch'));
     expect(screen.getByTestId('unsupported-status-acceptance-modal')).toBeInTheDocument();
@@ -214,10 +186,7 @@ describe('CustomServingRuntimeEnabledToggle', () => {
     expect(screen.queryByTestId('unsupported-status-acceptance-modal')).not.toBeInTheDocument();
     expect(trackEvent).toHaveBeenCalledWith('Model Serving Unsupported Runtime Risk Dismissed', {
       runtimeResourceType: 'serving-runtime-template',
-      resourceId: 'fast-vllm-template',
-      resourceName: 'Fast vLLM Runtime',
-      version: '1.0.0',
-      fastVersion: '2',
+      rhaiisVersion: '0.11.0+rhai5',
       dismissAction: 'close',
       outcome: 'cancel',
     });

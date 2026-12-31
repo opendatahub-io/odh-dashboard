@@ -17,6 +17,7 @@ import {
   type ModelDeployedTrackingProperties,
 } from './deployWizardTracking';
 import { useWizardTrackingProperties } from './useWizardTrackingProperties';
+import { getRuntimeTelemetry, type RuntimeTelemetryProperties } from './runtimeTelemetry';
 import {
   getCapabilityCounts,
   type ModelDeployedCapabilityProperties,
@@ -31,7 +32,6 @@ export const getBaseModelDeployedTrackingProperties = (
   formState: WizardFormState,
 ): Omit<DeploymentTrackingProperties, 'outcome' | 'success' | 'error'> &
   ModelDeployedCapabilityProperties => {
-  const serverTemplateName = formState.modelServer?.data?.selection?.name;
   const capabilitiesRaw: unknown = formState[MODEL_CAPABILITIES_FIELD_ID];
   const capabilities: string[] = Array.isArray(capabilitiesRaw) ? capabilitiesRaw : [];
   const template = formState.modelServer?.data?.selection?.template;
@@ -46,8 +46,6 @@ export const getBaseModelDeployedTrackingProperties = (
   return {
     deploymentMethod: deploymentMethod === '' ? undefined : deploymentMethod,
     modelType: formState.modelType.data?.type,
-    runtime: serverTemplateName,
-    servingRuntimeName: formState.modelServer?.data?.selection?.label,
     servingRuntimeFormat: formState.modelFormatState.modelFormat?.name,
     numReplicas: formState.numReplicas.data ?? undefined,
     modelLocationType: formState.modelLocationData.data?.type,
@@ -81,6 +79,7 @@ export const useModelDeployedTracking = (
   isEdit?: boolean,
   externalData?: ExternalDataMap,
   resources?: RecursivePartial<DeploymentAssemblyResources>,
+  submissionSource: 'form' | 'yaml' = 'form',
 ): {
   fireModelDeployedTracking: (outcome: 'submit' | 'cancel', success?: boolean) => Promise<void>;
 } => {
@@ -94,6 +93,28 @@ export const useModelDeployedTracking = (
   const fireModelDeployedTracking = React.useCallback(
     async (outcome: 'submit' | 'cancel', success?: boolean) => {
       const platformTrackingProperties = await getTrackingProperties(externalData);
+      const template = formState.modelServer?.data?.selection?.template;
+      // Edits can retain a deployed runtime that differs from the current wizard selection.
+      const hasRuntimeProvenance = submissionSource === 'form' && !isEdit;
+      const additionalTracking = {
+        ...platformTrackingProperties,
+        ...(hasRuntimeProvenance &&
+        platformId === SupportedArea.K_SERVE &&
+        template?.kind === 'Template'
+          ? getRuntimeTelemetry(template)
+          : undefined),
+      };
+      if (!hasRuntimeProvenance) {
+        const runtimeKeys: (keyof RuntimeTelemetryProperties)[] = [
+          'runtimeResourceType',
+          'supportStatus',
+          'isFastRhaiisBuild',
+          'rhaiisVersion',
+        ];
+        for (const key of runtimeKeys) {
+          delete additionalTracking[key];
+        }
+      }
       const wizardProperties = getModelDeployedTrackingProperties({
         navState: getDeployWizardNavState(location.state),
         validatedConfigurations: initialWizardData?.validatedConfigurations,
@@ -104,7 +125,7 @@ export const useModelDeployedTracking = (
         success,
         additionalProperties: {
           ...getBaseModelDeployedTrackingProperties(formState),
-          ...platformTrackingProperties,
+          ...additionalTracking,
           ...(isKueueFeatureEnabled
             ? {
                 hasKueueEnabled: Boolean(kueueQueueName),
@@ -129,6 +150,8 @@ export const useModelDeployedTracking = (
       location.state,
       initialWizardData?.validatedConfigurations,
       formState,
+      platformId,
+      submissionSource,
       getTrackingProperties,
       trackEvent,
       isEdit,

@@ -709,6 +709,15 @@ describe('Model Serving LLMD Topology & Routing', () => {
             numReplicas: 1,
           }),
         );
+        cy.get('@analyticsTrack').should(
+          'be.calledWithMatch',
+          'Model Deployed',
+          Cypress.sinon.match((properties: Record<string, unknown>) =>
+            ['runtimeResourceType', 'supportStatus', 'isFastRhaiisBuild', 'rhaiisVersion'].every(
+              (key) => !Object.prototype.hasOwnProperty.call(properties, key),
+            ),
+          ),
+        );
         if (!llmGatewayField) {
           cy.get('@getGateways.all').should('have.length', 0);
           cy.get('@analyticsTrack').should(
@@ -863,7 +872,25 @@ describe('Model Serving LLMD Topology & Routing', () => {
       const deploymentName = 'test-accelerator-config';
       const localTopologyConfigName = `${deploymentName}-single-node-config`;
       const localAcceleratorConfigName = `${deploymentName}-vllm-rocm`;
-      initIntercepts();
+      initIntercepts({
+        acceleratorConfigs: mockAcceleratorConfigs.map((config) =>
+          config.metadata.name !== 'vllm-rocm'
+            ? config
+            : {
+                ...config,
+                metadata: {
+                  ...config.metadata,
+                  annotations: {
+                    ...config.metadata.annotations,
+                    'opendatahub.io/support-status': 'unsupported',
+                    'opendatahub.io/unsupported-status-accepted': 'true',
+                    'opendatahub.io/fast-version': '2',
+                    'opendatahub.io/runtime-version': '0.11.0+rhai5',
+                  },
+                },
+              },
+        ),
+      });
       initDeployIntercepts(deploymentName);
 
       modelServingGlobal.visit('test-project');
@@ -893,6 +920,13 @@ describe('Model Serving LLMD Topology & Routing', () => {
 
       modelServingWizard.findNextButton().should('be.enabled').click();
 
+      cy.window().then((win) => {
+        Object.defineProperty(win, 'analytics', {
+          value: { track: cy.stub().as('analyticsTrack') },
+          writable: true,
+          configurable: true,
+        });
+      });
       completeWizard();
 
       // Actual requests — the accelerator config is created in the project namespace
@@ -930,6 +964,32 @@ describe('Model Serving LLMD Topology & Routing', () => {
         expect(names).to.include(localTopologyConfigName);
         expect(interceptions).to.have.length(4); // 2 configs x (1 dry-run + 1 actual)
       });
+      cy.get('@analyticsTrack').should(
+        'be.calledWithMatch',
+        'Model Deployed',
+        Cypress.sinon
+          .match({
+            outcome: 'submit',
+            success: true,
+            runtimeResourceType: 'llm-inference-service-config',
+            supportStatus: 'unsupported',
+            isFastRhaiisBuild: true,
+            rhaiisVersion: '0.11.0+rhai5',
+          })
+          .and(
+            Cypress.sinon.match(
+              (properties: Record<string, unknown>) =>
+                [
+                  'runtime',
+                  'servingRuntimeName',
+                  'servingRuntimeTemplateId',
+                  'acceleratorConfigurationId',
+                ].every((key) => !Object.prototype.hasOwnProperty.call(properties, key)) &&
+                !JSON.stringify(properties).includes('vllm-rocm') &&
+                !JSON.stringify(properties).includes('vLLM ROCm'),
+            ),
+          ),
+      );
     });
 
     it('should not create an accelerator config when left at "Built-in image (default)"', () => {

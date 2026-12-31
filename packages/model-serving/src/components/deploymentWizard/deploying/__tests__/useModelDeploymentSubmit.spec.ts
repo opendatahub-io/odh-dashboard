@@ -6,6 +6,7 @@ import { useWizardFieldApply } from '../../useWizardFieldApply';
 import { useWizardFieldPreDeploy } from '../useWizardFieldPreDeploy';
 import { useWizardFieldPostDeploy } from '../useWizardFieldPostDeploy';
 import { useModelDeploymentSubmit } from '../useModelDeploymentSubmit';
+import { useModelDeployedTracking } from '../../../../shared/tracking/useModelDeployedTracking';
 import {
   handleConnectionCreation,
   handleSecretOwnerReferencePatch,
@@ -18,7 +19,7 @@ jest.mock('../useWizardFieldPreDeploy');
 jest.mock('../useWizardFieldPostDeploy');
 jest.mock('../../../../concepts/connectionUtils');
 jest.mock('../../../../shared/tracking/useModelDeployedTracking', () => ({
-  useModelDeployedTracking: () => ({ fireModelDeployedTracking: jest.fn() }),
+  useModelDeployedTracking: jest.fn(),
 }));
 
 type DeployExtension = NonNullable<ReturnType<typeof useDeployMethod>['deployMethod']>;
@@ -85,6 +86,7 @@ const createModelResource = (connectionSecretName?: string) => ({
 
 const renderSubmit = (
   resources: Parameters<typeof useModelDeploymentSubmit>[2] = createModelResource(),
+  source?: 'form' | 'yaml',
 ) =>
   renderHook(() =>
     useModelDeploymentSubmit(
@@ -95,6 +97,10 @@ const renderSubmit = (
       {},
       jest.fn(),
       'yaml-edit',
+      undefined,
+      undefined,
+      undefined,
+      source,
     ),
   );
 
@@ -102,6 +108,14 @@ describe('useModelDeploymentSubmit', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     configureReadiness();
+    jest.mocked(useModelDeployedTracking).mockReturnValue({ fireModelDeployedTracking: jest.fn() });
+  });
+
+  it('should forward payload provenance independently of the editor mode', () => {
+    renderSubmit(createModelResource(), 'form');
+    expect(jest.mocked(useModelDeployedTracking).mock.lastCall?.[6]).toBe('form');
+    renderSubmit(createModelResource(), 'yaml');
+    expect(jest.mocked(useModelDeployedTracking).mock.lastCall?.[6]).toBe('yaml');
   });
 
   it('should be ready when the method and all extensions are resolved', () => {
