@@ -1,11 +1,14 @@
 import React from 'react';
+import { isEqual } from 'lodash-es';
 import { useResolvedExtensions } from '@odh-dashboard/plugin-core';
 import type { RecursivePartial } from '@odh-dashboard/foundation';
-import type {
-  DeploymentWizardFieldOverride,
-  InitialWizardFormData,
-  WizardField,
-  WizardFormData,
+import type { ExternalDataMap } from './ExternalDataLoader';
+import {
+  hasResolveEffectiveValue,
+  type DeploymentWizardFieldOverride,
+  type InitialWizardFormData,
+  type WizardField,
+  type WizardFormData,
 } from '../../shared/types/form-data';
 import {
   isDeploymentWizardFieldOverrideExtension,
@@ -39,16 +42,23 @@ export const useWizardFieldOverrides = <T extends DeploymentWizardFieldOverride>
   }, [extensions, predicate, formData]);
 };
 
+/**
+ * Every registered wizard field, before activation filtering.
+ */
+export const useWizardFields = (): WizardField<unknown>[] => {
+  const [extensions] = useResolvedExtensions(isWizardFieldExtension);
+
+  return React.useMemo(() => extensions.map((ext) => ext.properties.field), [extensions]);
+};
+
 export const useActiveFields = (
   formData: RecursivePartial<WizardFormData['state']>,
 ): WizardField<unknown>[] => {
-  const [extensions] = useResolvedExtensions(isWizardFieldExtension);
+  const fields = useWizardFields();
 
   return React.useMemo(() => {
-    return extensions
-      .filter((ext) => ext.properties.field.isActive(formData))
-      .map((ext) => ext.properties.field);
-  }, [extensions, formData]);
+    return fields.filter((field) => field.isActive(formData));
+  }, [fields, formData]);
 };
 
 export const getFieldDependencies = (
@@ -56,7 +66,106 @@ export const getFieldDependencies = (
   formData: WizardFormData['state'],
   initialData?: InitialWizardFormData,
 ): Record<string, unknown> => {
-  return field.reducerFunctions.resolveDependencies?.(formData, initialData) ?? {};
+  const { resolveEffectiveDependencies, resolveDependencies } = field.reducerFunctions;
+  return (resolveEffectiveDependencies ?? resolveDependencies)?.(formData, initialData) ?? {};
+};
+
+const getScopedExternalData = (
+  field: WizardField<unknown>,
+  entry: ExternalDataMap[string] | undefined,
+  dependencies: Record<string, unknown>,
+): ExternalDataMap[string] | undefined => {
+  if (entry === undefined) {
+    return undefined;
+  }
+  // Entries without a recorded snapshot (e.g. assembled outside the loader) are trusted as current
+  if (entry.dependencies === undefined) {
+    return entry;
+  }
+  const scopeOf = (deps: Record<string, unknown>): Record<string, unknown> =>
+    field.externalDataScope ? field.externalDataScope(deps) : deps;
+  return isEqual(scopeOf(entry.dependencies), scopeOf(dependencies)) ? entry : undefined;
+};
+
+export const resolveWizardFieldValue = (
+  field: WizardField,
+  dependencies: Record<string, unknown>,
+  fieldIntents: Record<string, unknown>,
+  externalDataMap: ExternalDataMap,
+  initialData?: InitialWizardFormData,
+): unknown =>
+  field.reducerFunctions.resolveEffectiveValue?.({
+    storedIntent: fieldIntents[field.id],
+    existingFieldData: initialData?.[getStateKey(field)],
+    dependencies,
+    externalData: getScopedExternalData(field, externalDataMap[field.id], dependencies),
+  });
+
+/** A field resolved early because a legacy wizard hook consumes its effective value. */
+export type ResolvedWizardField = { fieldId: string; value: unknown };
+
+/**
+ * Publishes the effective wizard state for every consumer (UI, validation, Review, submit).
+ *
+ * Raw/effective split: fields that opt into resolution keep only raw user intent — keyed by
+ * field id, so fields sharing a state key never read each other's intent — and their
+ * published value is derived here, once, from the current external data and dependencies.
+ * Deriving at read time is what keeps an automatic selection from going stale: when the
+ * candidate list, project or dependencies change, the next read resolves against them
+ * without a repair dispatch.
+ *
+ * Resolvers run against the raw merged state, never against this snapshot, so a resolver's
+ * own published value can never feed back into its dependency inputs.
+ *
+ * Candidate data is scoped to the inputs it was loaded under: each external-data entry
+ * records the dependency snapshot of its load, and an entry from other inputs — e.g. the
+ * previous project's list, still present while the new load is pending — is withheld rather
+ * than resolved against.
+ *
+ * @param rawState - Raw merged form state (field hooks + reducer values, pre-resolution)
+ * @param activeFields - Fields active for the raw state
+ * @param fieldIntents - Private intent map keyed by field id
+ * @param externalDataMap - External data loaded by ExternalDataLoader, keyed by field id
+ * @param initialData - Saved edit/YAML initial data
+ * @returns The state with resolver fields' effective values published at their state keys
+ */
+export const resolveWizardFieldState = (
+  rawState: WizardFormData['state'],
+  activeFields: WizardField<unknown>[],
+  fieldIntents: Record<string, unknown>,
+  externalDataMap: ExternalDataMap,
+  initialData?: InitialWizardFormData,
+  earlyField?: ResolvedWizardField,
+): WizardFormData['state'] => {
+  const resolverFields = activeFields.filter(hasResolveEffectiveValue);
+  if (resolverFields.length === 0) {
+    return rawState;
+  }
+
+  const resolvedState: WizardFormData['state'] = { ...rawState };
+  for (const field of resolverFields) {
+    const stateKey = getStateKey(field);
+    // Reuse even an undefined early result: the advanced hooks and final wizard must agree.
+    const effectiveValue =
+      earlyField?.fieldId === field.id
+        ? earlyField.value
+        : resolveWizardFieldValue(
+            field,
+            getFieldDependencies(field, rawState, initialData),
+            fieldIntents,
+            externalDataMap,
+            initialData,
+          );
+
+    if (effectiveValue === undefined) {
+      // "No settled value": drop the key rather than reuse the raw value stored there —
+      // the state key is shared between methods and may hold another field's data
+      delete resolvedState[stateKey];
+    } else {
+      resolvedState[stateKey] = effectiveValue;
+    }
+  }
+  return resolvedState;
 };
 
 /**

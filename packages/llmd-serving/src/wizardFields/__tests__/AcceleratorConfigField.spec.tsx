@@ -81,12 +81,26 @@ const makeConfig = (
   },
 });
 
-describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
-  const { getInitialFieldData } = reducerFunctions;
+describe('AcceleratorConfigFieldWizardField.resolveEffectiveValue', () => {
+  const { resolveEffectiveValue } = reducerFunctions;
+  type Context = Parameters<NonNullable<typeof resolveEffectiveValue>>[0];
+  const resolveLoaded = (
+    existingFieldData: Context['existingFieldData'],
+    data: NonNullable<Context['externalData']>['data'],
+    dependencies: Context['dependencies'] = {},
+  ) => {
+    const value = resolveEffectiveValue?.({
+      existingFieldData,
+      dependencies,
+      externalData: { data, loaded: true },
+    });
+    if (!value) throw new Error('Expected a resolved accelerator field value');
+    return value;
+  };
 
   it('returns existing field data unchanged when already set (edit flow)', () => {
     const existing = { selectedConfig: makeConfig('rocm', '["amd.com/gpu"]') };
-    const result = getInitialFieldData(existing, { configs: [] }, {});
+    const result = resolveLoaded(existing, { configs: [] }, {});
     expect(result).toBe(existing);
   });
 
@@ -105,7 +119,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
           maxCount: 4,
         })),
       });
-      const result = getInitialFieldData(
+      const result = resolveLoaded(
         undefined,
         { configs: includeNvidia ? [amd, nvidia] : [amd] },
         { hardwareProfile },
@@ -116,7 +130,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   );
 
   it('defaults to the built-in placeholder (Manual) when nothing matches', () => {
-    const result = getInitialFieldData(undefined, { configs: [makeConfig('rocm')] }, {});
+    const result = resolveLoaded(undefined, { configs: [makeConfig('rocm')] }, {});
     expect(result.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
     expect(result.autoSelect).toBe(false);
   });
@@ -134,7 +148,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         ],
       },
     } as never;
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [rocm, makeConfig('cuda'), secondRocm] },
       { hardwareProfile },
@@ -156,7 +170,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('rocm', '["amd.com/gpu"]'), makeConfig('gaudi')] },
       { hardwareProfile },
@@ -166,7 +180,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   });
 
   it('does not auto-suggest with multiple candidates but no hardware profile', () => {
-    const result = getInitialFieldData(undefined, {
+    const result = resolveLoaded(undefined, {
       configs: [makeConfig('rocm', '["amd.com/gpu"]'), makeConfig('nvidia', '["nvidia.com/gpu"]')],
     });
     expect(result.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
@@ -186,7 +200,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       {
         configs: [
@@ -214,7 +228,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
         },
       ],
     });
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('cuda', '["nvidia.com/gpu"]'), rocm] },
       { hardwareProfile },
@@ -224,7 +238,7 @@ describe('AcceleratorConfigFieldWizardField.getInitialFieldData', () => {
   });
 
   it('does not auto-suggest a config when only a non-accelerator identifier matches', () => {
-    const result = getInitialFieldData(
+    const result = resolveLoaded(
       undefined,
       { configs: [makeConfig('gpu-named-resource', '["example.com/cpu"]')] },
       {
@@ -279,21 +293,36 @@ describe('AcceleratorConfigFieldComponent radio behavior', () => {
   };
 
   it('checks the Automatic radio when the persisted value is autoSelect', () => {
-    renderComponent({ selectedConfig: rocm, autoSelect: true });
+    renderComponent({ selectedConfig: rocm, autoSelect: true, suggestion: rocm });
     expect(screen.getByTestId('model-server-auto-select-radio')).toBeChecked();
     // The read-only suggestion summary renders (not the manual dropdown).
     expect(screen.getByTestId('model-server-auto-select-suggestion')).toBeInTheDocument();
   });
 
-  it('persists autoSelect=true (with the suggested config) when Automatic is clicked', () => {
-    // Regression: clicking Automatic used to only change the manual dropdown selection because
-    // autoSelect was never persisted, so the radio snapped back to Manual on re-render.
+  it('writes only intent when Automatic is clicked', () => {
     const onChange = renderComponent({
       selectedConfig: ACCELERATOR_CONFIG_DEFAULT,
       autoSelect: false,
+      suggestion: rocm,
     });
     fireEvent.click(screen.getByTestId('model-server-auto-select-radio'));
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm, autoSelect: true });
+    expect(onChange).toHaveBeenCalledWith({ autoSelect: true });
+  });
+
+  it('clears the automatic config on CPU and restores it when the match returns', () => {
+    const resolve = reducerFunctions.resolveEffectiveValue;
+    const context = {
+      storedIntent: { autoSelect: true },
+      externalData: { loaded: true, data: { configs: [rocm] } },
+    };
+    expect(resolve?.({ ...context, dependencies: {} })).toEqual({
+      autoSelect: false,
+      selectedConfig: ACCELERATOR_CONFIG_DEFAULT,
+    });
+    expect(resolve?.({ ...context, dependencies: { hardwareProfile } })).toMatchObject({
+      autoSelect: true,
+      selectedConfig: rocm,
+    });
   });
 
   it('persists autoSelect=false when Manual is re-selected', () => {
@@ -309,25 +338,9 @@ describe('AcceleratorConfigFieldComponent radio behavior', () => {
 describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
   const rocm = makeConfig('rocm', '["amd.com/gpu"]');
 
-  const renderWithConfigs = (
-    value: React.ComponentProps<typeof AcceleratorConfigFieldComponent>['value'],
-    configs: LLMInferenceServiceConfigKind[],
-  ) => {
-    const onChange = jest.fn();
-    render(
-      <AcceleratorConfigFieldComponent
-        id="accelerator-config"
-        value={value}
-        onChange={onChange}
-        externalData={{ data: { configs }, loaded: true }}
-        dependencies={{ topologyFieldData: { topologyType: TopologyType.SINGLE_NODE } }}
-        isEditing={false}
-      />,
-    );
-    return onChange;
-  };
+  const resolve = reducerFunctions.resolveEffectiveValue;
 
-  it('should hide the toggle until the saved accelerator reference has resolved', () => {
+  it('shows the existing load error alert when the saved edit reference cannot be resolved', () => {
     const onChange = jest.fn();
     const props = { id: 'accelerator-config', onChange, isEditing: true };
     const pending = { configRef: 'rocm' };
@@ -337,7 +350,9 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
     rerender(
       <AcceleratorConfigFieldComponent {...props} value={pending} externalData={externalData} />,
     );
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.queryByText('Loading accelerator configurations')).not.toBeInTheDocument();
+    expect(screen.getByText('Unable to load accelerator configurations')).toBeVisible();
     expect(
       screen.queryByTestId('serving-runtime-template-selection-toggle'),
     ).not.toBeInTheDocument();
@@ -427,16 +442,27 @@ describe('AcceleratorConfigFieldComponent edit configRef resolution', () => {
   });
 
   it('resolves a configRef into the referenced config on edit', () => {
-    const onChange = renderWithConfigs({ configRef: 'rocm' }, [rocm]);
-    expect(onChange).toHaveBeenCalledWith({ selectedConfig: rocm });
+    const value = resolve?.({
+      existingFieldData: { configRef: 'rocm' },
+      dependencies: {},
+      externalData: { loaded: true, data: { configs: [rocm] } },
+    });
+    expect(value?.selectedConfig).toBe(rocm);
   });
 
-  it('clears an unresolvable configRef', () => {
-    // The project-namespace copy was deleted/renamed/unreadable, so the ref can't resolve to a
-    // config. (Robustly falling back to a representable state when this happens on edit is deferred
-    // to a follow-up that fixes the pattern across the llm-d config fields uniformly.)
-    const onChange = renderWithConfigs({ configRef: 'missing-copy' }, [rocm]);
-    expect(onChange).toHaveBeenCalledWith({ configRef: undefined });
+  it('preserves an unresolved saved config reference and blocks saving an unrelated edit', () => {
+    const saved = { configRef: 'missing-copy' };
+    // The global list loaded, but it does not contain the saved project-local config.
+    const externalData = { loaded: true, data: { configs: [rocm] } };
+    const context = { existingFieldData: saved, dependencies: {}, externalData };
+    const value = resolve?.(context);
+    expect(value).toEqual(saved);
+    expect(reducerFunctions.validationSchema?.safeParse(value).success).toBe(false);
+
+    const explicitBuiltIn = { autoSelect: false, selectedConfig: ACCELERATOR_CONFIG_DEFAULT };
+    const replacement = resolve?.({ ...context, storedIntent: explicitBuiltIn });
+    expect(replacement?.selectedConfig).toBe(ACCELERATOR_CONFIG_DEFAULT);
+    expect(reducerFunctions.validationSchema?.safeParse(replacement).success).toBe(true);
   });
 });
 

@@ -115,11 +115,12 @@ describe('extractAcceleratorConfig', () => {
         },
       ],
     });
-    const fieldData = AcceleratorConfigFieldWizardField.reducerFunctions.getInitialFieldData(
-      extractAcceleratorConfig(existing),
-      { configs },
-      { hardwareProfile },
-    );
+    const fieldData = AcceleratorConfigFieldWizardField.reducerFunctions.resolveEffectiveValue?.({
+      existingFieldData: extractAcceleratorConfig(existing),
+      dependencies: { hardwareProfile },
+      externalData: { data: { configs }, loaded: true },
+    });
+    if (!fieldData) throw new Error('Expected the saved built-in choice to resolve');
     expect(fieldData).toEqual({ selectedConfig: ACCELERATOR_CONFIG_DEFAULT, autoSelect: false });
     const updated = applyAcceleratorConfig(existing, fieldData);
     expect(updated.model.spec.baseRefs).toEqual([{ name: 'existing-topology' }]);

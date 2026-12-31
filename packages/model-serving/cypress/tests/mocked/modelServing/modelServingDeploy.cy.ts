@@ -2343,6 +2343,55 @@ describe('Model Serving Deploy Wizard', () => {
       );
     });
 
+    it('shows the runtime for the current predictive framework in Review after toggling Automatic', () => {
+      const makeTemplate = (name: string, framework: string) => {
+        const template = mockServingRuntimeTemplateK8sResource({
+          name,
+          displayName: name,
+          supportedModelFormats: [{ name: framework, version: '1' }],
+        });
+        const runtime = template.objects[0];
+        runtime.metadata.annotations = {
+          ...runtime.metadata.annotations,
+          'opendatahub.io/recommended-accelerators': '["nvidia.com/gpu"]',
+        };
+        return template;
+      };
+      cy.interceptK8sList(
+        TemplateModel,
+        mockK8sResourceList(
+          [makeTemplate('guardrails-runtime', 'guardrails'), makeTemplate('onnx-runtime', 'onnx')],
+          { namespace: 'opendatahub' },
+        ),
+      );
+      modelServingGlobal.visit('test-project');
+      modelServingGlobal.findDeployModelButton().click();
+      modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.PREDICTIVE).click();
+      modelServingWizard.findModelLocationSelectOption(ModelLocationSelectOption.URI).click();
+      modelServingWizard.findUrilocationInput().type('https://test');
+      modelServingWizard.findSaveConnectionCheckbox().click();
+      modelServingWizard.findNextButton().click();
+      modelServingWizard.findModelDeploymentNameInput().type('framework-change');
+      hardwareProfileSection.findSelect().click();
+      hardwareProfileSection.selectProfileContaining('NVIDIA GPU Profile');
+      modelServingWizard.findModelFormatSelectOption('guardrails - 1').click();
+      modelServingWizard
+        .findModelServerAutoSelectSuggestion()
+        .should('contain.text', 'guardrails-runtime');
+      modelServingWizard.findModelServerManualSelectRadio().click();
+      modelServingWizard.findModelServerAutoSelectRadio().click();
+      modelServingWizard.findModelFormatSelectOption('onnx - 1').click();
+      modelServingWizard
+        .findModelServerAutoSelectSuggestion()
+        .should('contain.text', 'onnx-runtime');
+      modelServingWizard.findNextButton().click();
+      modelServingWizard.findNextButton().click();
+      modelServingWizard
+        .findReviewStepModelDeploymentSection()
+        .should('contain.text', 'onnx-runtime')
+        .and('not.contain.text', 'guardrails-runtime');
+    });
+
     it('autoselect logic with manual override and model type changes', () => {
       const templates = mockStandardModelServingTemplateK8sResources();
       const nvidiaTemplate = templates.find((template) => template.metadata.name === 'template-5');
@@ -2436,6 +2485,22 @@ describe('Model Serving Deploy Wizard', () => {
       modelServingWizard
         .findModelServerAutoSelectSuggestion()
         .should('contain.text', 'vLLM NVIDIA');
+
+      // Automatic intent survives a temporary CPU-only fallback without a stale runtime.
+      modelServingWizard.findModelServerManualSelectRadio().click();
+      modelServingWizard.findModelServerAutoSelectRadio().click();
+      hardwareProfileSection.findSelect().click();
+      hardwareProfileSection.selectProfileContaining('Small Profile');
+      modelServingWizard
+        .findModelServerAutoSelectRadio()
+        .should('be.disabled')
+        .and('not.be.checked');
+      modelServingWizard.findModelServerManualSelectRadio().should('be.checked');
+      modelServingWizard.findModelServerAutoSelectSuggestion().should('not.exist');
+      modelServingWizard.findNextButton().should('be.disabled');
+      hardwareProfileSection.findSelect().click();
+      hardwareProfileSection.selectProfileContaining('NVIDIA GPU Profile');
+      modelServingWizard.findModelServerAutoSelectRadio().should('be.checked');
 
       // A later compatible option remains manually selectable.
       modelServingWizard.findModelServerManualSelectRadio().click();
