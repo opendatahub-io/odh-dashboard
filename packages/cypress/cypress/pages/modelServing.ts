@@ -1387,6 +1387,18 @@ class ModelServingWizard extends Wizard {
     return cy.findByTestId('model-uri');
   }
 
+  findBaseURL() {
+    return cy.findByTestId('field OCI_HOST');
+  }
+
+  findDockerConfigJsonInput() {
+    return cy.findByTestId('field .dockerconfigjson');
+  }
+
+  findDockerConfigJsonTextInput() {
+    return this.findDockerConfigJsonInput().find('textarea');
+  }
+
   findUrilocationInput() {
     return cy.findByTestId('field URI');
   }

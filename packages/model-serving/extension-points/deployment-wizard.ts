@@ -105,6 +105,7 @@ export type DeploymentAssemblyResources<D extends Deployment = Deployment> = {
   model?: D['model'];
   server?: D['server'];
   authTokenSecrets?: D['authTokenSecrets'];
+  modelLocation?: D['modelLocation'];
 };
 
 export type DeployMethodActivationInput = Pick<WizardFormData['state'], 'deploymentMethod'> & {

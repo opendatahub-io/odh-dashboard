@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import { z } from 'zod';
 import { renderHook } from '@odh-dashboard/jest-config/hooks';
 import { mockK8sNameDescriptionFieldData } from '@odh-dashboard/k8s-core/__mocks__/mockK8sNameDescriptionFieldData';
+import { isGeneratedSecretName } from '@odh-dashboard/k8s-core';
 
 import {
   createConnectionDataSchema,
@@ -94,6 +95,34 @@ describe('CreateConnectionInputFields', () => {
       const { data } = result.current;
       expect(data).toEqual({ saveConnection: true, nameDesc: mockK8sNameDescriptionFieldData() });
     });
+    it('should reserve a stable generated name for an unsaved connection', () => {
+      const { result } = renderHook(() =>
+        useCreateConnectionData(undefined, undefined, mockModelLocationData),
+      );
+
+      act(() => {
+        result.current.setData({ ...result.current.data, saveConnection: false });
+      });
+
+      expect(result.current.data.saveConnection).toBe(false);
+      expect(isGeneratedSecretName(result.current.data.generatedConnectionName ?? '')).toBe(true);
+    });
+
+    it('should preserve a generated name supplied by existing data', () => {
+      const { result } = renderHook(() =>
+        useCreateConnectionData(
+          undefined,
+          {
+            saveConnection: false,
+            generatedConnectionName: 'secret-abc123',
+          },
+          mockModelLocationData,
+        ),
+      );
+
+      expect(result.current.data.generatedConnectionName).toBe('secret-abc123');
+    });
+
     it('should update the connection data', () => {
       const { result } = renderHook(() =>
         useCreateConnectionData(undefined, undefined, mockModelLocationData),
@@ -105,6 +134,7 @@ describe('CreateConnectionInputFields', () => {
         });
       });
       expect(result.current.data.saveConnection).toBe(false);
+      expect(isGeneratedSecretName(result.current.data.generatedConnectionName ?? '')).toBe(true);
     });
     it('should update the connection data with existing data', () => {
       const { result } = renderHook(() =>

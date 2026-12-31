@@ -5,6 +5,7 @@ import {
   getModelServingConnectionTypeName,
   ModelServingCompatibleTypes,
   getResourceNameFromK8sResource,
+  isGeneratedSecretName,
 } from '@odh-dashboard/k8s-core';
 import type {
   Connection,
@@ -50,9 +51,20 @@ export const getDeploymentWizardRoute = (): string => {
   return '/ai-hub/models/deployments/deploy';
 };
 
-export const getConnectionSecret = (wizardFormState: WizardFormState): string | undefined =>
-  wizardFormState.modelLocationData.data?.connection ??
-  wizardFormState.createConnectionData.data.nameDesc?.k8sName.value;
+export const getConnectionSecret = (wizardFormState: WizardFormState): string | undefined => {
+  const modelLocationData = wizardFormState.modelLocationData.data;
+  const createConnectionData = wizardFormState.createConnectionData.data;
+
+  if (modelLocationData?.type === ModelLocationType.NEW && !createConnectionData.saveConnection) {
+    // Show the reserved generated name in YAML. It is replaced by the created Secret's real name
+    // after deploy, and lets YAML edits create the same hidden connection the form requested.
+    if (isGeneratedSecretName(modelLocationData.connection ?? '')) {
+      return modelLocationData.connection;
+    }
+    return createConnectionData.generatedConnectionName;
+  }
+  return modelLocationData?.connection ?? createConnectionData.nameDesc?.k8sName.value ?? undefined;
+};
 
 export const isExistingModelLocation = (data?: ModelLocationData): data is ModelLocationData => {
   return data?.type === ModelLocationType.EXISTING;
@@ -210,39 +222,59 @@ export const deployModel = async (
 
   // ----- Real Runs -----
 
-  // Create secret
-  const newSecret = await createConnection(false);
+  let newSecret: SecretKind | undefined;
+  let createdSecretName: string | undefined;
+  let deploymentResult: Deployment;
+  try {
+    // shouldCreateConnection is false when YAML omitted the connection annotation. In that case
+    // createConnection resolves to undefined and the model must stay connectionless.
+    newSecret = await createConnection(false);
 
-  // newSecret.metadata.name is the name of the secret created during secret creation,
-  const createdSecretName =
-    newSecret?.metadata.name ?? (shouldCreateConnection ? secretName : undefined);
+    createdSecretName =
+      newSecret?.metadata.name ?? (shouldCreateConnection ? secretName : undefined);
 
-  // Create deployment
-  const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
-  if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
-    modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
-      createdSecretName;
-  }
-  if (runPreDeploy) {
-    await runPreDeploy(
-      toDeploymentHookPayload(deployMethod.platform, modelResourceWithConnection, serverResource),
+    // Create deployment
+    const modelResourceWithConnection = structuredClone(modelResourceWithNamespace);
+    if (createdSecretName && modelResourceWithConnection?.metadata.annotations) {
+      modelResourceWithConnection.metadata.annotations[MetadataAnnotation.ConnectionName] =
+        createdSecretName;
+    }
+    if (runPreDeploy) {
+      await runPreDeploy(
+        toDeploymentHookPayload(deployMethod.platform, modelResourceWithConnection, serverResource),
+        existingDeployment,
+      );
+    }
+    deploymentResult = await deployMethod.deploy(
+      wizardState,
+      externalData,
+      projectName,
       existingDeployment,
+      modelResourceWithConnection,
+      serverResource,
+      serverResourceTemplateName,
+      false,
+      createdSecretName,
+      overwrite,
+      initialWizardData,
+      applyAllFieldDataFn,
     );
+  } catch (error) {
+    // A failed submit must not leave a newly-created hidden credential Secret behind. Otherwise
+    // the next retry reuses the reserved generated name and conflicts on create.
+    if (
+      newSecret &&
+      !wizardState.createConnectionData.data.saveConnection &&
+      !wizardState.modelLocationData.selectedConnection
+    ) {
+      try {
+        await secretOps.deleteSecret(projectName, newSecret.metadata.name);
+      } catch (cleanupError) {
+        console.warn('Failed to clean up connection Secret after deploy failure', cleanupError);
+      }
+    }
+    throw error;
   }
-  const deploymentResult = await deployMethod.deploy(
-    wizardState,
-    externalData,
-    projectName,
-    existingDeployment,
-    modelResourceWithConnection,
-    serverResource,
-    serverResourceTemplateName,
-    false,
-    createdSecretName,
-    overwrite,
-    initialWizardData,
-    applyAllFieldDataFn,
-  );
 
   // Potentially skip this if YAML is used and model location is set directly in the YAML
   if (newSecret && createdSecretName && wizardState.modelLocationData.data) {

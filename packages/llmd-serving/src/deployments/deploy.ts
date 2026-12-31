@@ -19,6 +19,7 @@ import type {
 } from '@odh-dashboard/hardware-profiles/shared';
 import { applyHardwareProfileConfig } from '@odh-dashboard/hardware-profiles/shared';
 import { assembleTokenSecrets, setUpTokenAuth } from '@odh-dashboard/model-serving/concepts/auth';
+import { buildModelLocationState } from '@odh-dashboard/model-serving/concepts/modelLocation';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { applyReplicas, LLMD_INFERENCE_SERVICE_HARDWARE_PROFILE_PATHS } from './hardware';
 import {
@@ -233,6 +234,12 @@ export const assembleLLMdDeployment = (
   connectionSecretName?: string, // We really need to remove this, kept for backwards compatibility
 ): LLMdDeployment => {
   const k8sName = wizardData.state.k8sNameDesc.data.k8sName.value;
+  const modelLocationData = wizardData.state.modelLocationData.data ?? {
+    type: ModelLocationType.NEW,
+    fieldValues: {},
+    additionalFields: {},
+  };
+  const createConnectionData = wizardData.state.createConnectionData.data;
 
   const llmInferenceServiceConfig = assembleLLMInferenceServiceConfig(
     {
@@ -255,12 +262,8 @@ export const assembleLLMdDeployment = (
         description: wizardData.state.k8sNameDesc.data.description,
         hardwareProfile: wizardData.state.hardwareProfileConfig.formData,
         hardwareProfileBinding: wizardData.state.hardwareProfileConfig.existingBinding,
-        modelLocationData: wizardData.state.modelLocationData.data ?? {
-          type: ModelLocationType.NEW,
-          fieldValues: {},
-          additionalFields: {},
-        },
-        createConnectionData: wizardData.state.createConnectionData.data,
+        modelLocationData,
+        createConnectionData,
         replicas: wizardData.state.numReplicas.data,
         runtimeArgs: wizardData.state.runtimeArgs.data,
         environmentVariables: wizardData.state.environmentVariables.data,
@@ -280,6 +283,7 @@ export const assembleLLMdDeployment = (
       wizardData.state.project.projectName ?? '',
       wizardData.initialData?.existingAuthTokens,
     ),
+    modelLocation: buildModelLocationState(modelLocationData, createConnectionData),
   };
   result = applyFieldData?.(result) ?? result;
   return result;

@@ -81,6 +81,7 @@ export const useFormToResourcesTransformer = (
       model: deployment.model,
       ...(deployment.server ? { server: deployment.server } : {}),
       ...(deployment.authTokenSecrets ? { authTokenSecrets: deployment.authTokenSecrets } : {}),
+      ...(deployment.modelLocation ? { modelLocation: deployment.modelLocation } : {}),
     };
   }, [applyFieldData, assembleDeploymentFn, latestResourcesFromYamlOrEdit, formData]);
 

@@ -2,6 +2,7 @@ import {
   KnownLabels,
   MetadataAnnotation,
   SupportedModelFormats,
+  isGeneratedSecretName,
   isModelServingCompatible,
   ModelServingCompatibleTypes,
 } from '@odh-dashboard/k8s-core';
@@ -19,6 +20,7 @@ import {
   type ModelTypeFieldData,
 } from '@odh-dashboard/model-serving/shared/wizard-fields';
 import {
+  ConnectionTypeRefs,
   ModelLocationData,
   ModelLocationType,
   CreateConnectionFieldData,
@@ -34,6 +36,21 @@ import {
 } from '../wizardFields/deploymentMethodField';
 import { isLLMd } from '../formUtils';
 
+const isConnectionLocationType = (
+  modelLocationData: ModelLocationData,
+  compatibleType: ModelServingCompatibleTypes,
+  fallbackRef: ConnectionTypeRefs,
+): boolean => {
+  const connectionType = modelLocationData.connectionTypeObject;
+  if (!connectionType) {
+    return false;
+  }
+  return (
+    isModelServingCompatible(connectionType, compatibleType) ||
+    connectionType.metadata.name === fallbackRef
+  );
+};
+
 export const applyModelLocation = (
   llmdInferenceService: LLMInferenceServiceKind,
   modelLocationData: ModelLocationData,
@@ -46,42 +63,80 @@ export const applyModelLocation = (
     ...result.metadata.annotations,
   };
 
-  if (!dryRun) {
-    // Only add the connection name in the actual request (dry run will fail if the connection doesn't exist yet)
+  const isNewConnection = modelLocationData.type === ModelLocationType.NEW;
+  const connectionName = (() => {
+    if (modelLocationData.type === ModelLocationType.EXISTING) {
+      return modelLocationData.connection;
+    }
+    if (isNewConnection && createConnectionData?.saveConnection) {
+      return modelLocationData.connection ?? createConnectionData.nameDesc?.k8sName.value;
+    }
+    if (isNewConnection) {
+      if (isGeneratedSecretName(modelLocationData.connection ?? '')) {
+        return modelLocationData.connection;
+      }
+      return createConnectionData?.generatedConnectionName;
+    }
+    return undefined;
+  })();
+
+  if (!dryRun && connectionName) {
     result.metadata.annotations[MetadataAnnotation.ConnectionName] =
-      connectionSecretName ?? createConnectionData?.nameDesc?.k8sName.value ?? '';
+      connectionSecretName ?? connectionName;
   } else {
-    // Remove the connection name in the dry run or it will conflict during updates
+    // A missing annotation means the YAML explicitly requested a connectionless deployment.
     delete result.metadata.annotations[MetadataAnnotation.ConnectionName];
   }
-  // Adds path annotation for S3
-  if (
-    modelLocationData.additionalFields.modelPath &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.S3ObjectStorage,
-    )
-  ) {
+
+  const isS3Location = isConnectionLocationType(
+    modelLocationData,
+    ModelServingCompatibleTypes.S3ObjectStorage,
+    ConnectionTypeRefs.S3,
+  );
+  const isOciLocation = isConnectionLocationType(
+    modelLocationData,
+    ModelServingCompatibleTypes.OCI,
+    ConnectionTypeRefs.OCI,
+  );
+  const isUriLocation = isConnectionLocationType(
+    modelLocationData,
+    ModelServingCompatibleTypes.URI,
+    ConnectionTypeRefs.URI,
+  );
+
+  if (isS3Location && modelLocationData.additionalFields.modelPath) {
     result.metadata.annotations['opendatahub.io/connection-path'] =
       modelLocationData.additionalFields.modelPath;
   } else {
     delete result.metadata.annotations['opendatahub.io/connection-path'];
   }
-  // Adds uri for OCI
-  if (
-    modelLocationData.additionalFields.modelUri &&
-    modelLocationData.connectionTypeObject &&
-    isModelServingCompatible(
-      modelLocationData.connectionTypeObject ?? [],
-      ModelServingCompatibleTypes.OCI,
-    )
-  ) {
+
+  if (modelLocationData.type !== ModelLocationType.NIM) {
+    const fieldUri = modelLocationData.fieldValues.URI;
+    const additionalUri = modelLocationData.additionalFields.modelUri;
+    const nextUri = (() => {
+      if (modelLocationData.type === ModelLocationType.PVC) {
+        return fieldUri ? String(fieldUri) : '';
+      }
+      if (isOciLocation) {
+        return additionalUri ? String(additionalUri) : '';
+      }
+      if (isNewConnection && (isUriLocation || fieldUri !== undefined)) {
+        return fieldUri === undefined ? '' : String(fieldUri);
+      }
+      if (modelLocationData.type === ModelLocationType.EXISTING && isUriLocation) {
+        return additionalUri ? String(additionalUri) : '';
+      }
+      // S3 and other connection-backed locations are resolved by the backend from their Secret.
+      return '';
+    })();
+
     result.spec.model = {
       ...result.spec.model,
-      uri: modelLocationData.additionalFields.modelUri,
+      uri: nextUri,
     };
   }
+
   return result;
 };
 
@@ -187,8 +242,18 @@ const extractAdditionalFields = (deployment: LLMInferenceServiceKind): Record<st
       deployment.metadata.annotations?.['opendatahub.io/connection-path'] || '';
   }
 
-  if (connectionType === ModelServingCompatibleTypes.OCI) {
+  if (
+    connectionType === ModelServingCompatibleTypes.OCI ||
+    (connectionType === ModelServingCompatibleTypes.URI && model.uri)
+  ) {
     additionalFields.modelUri = model.uri || '';
+  }
+
+  // Existing S3 deployments leave `spec.model.uri` empty for the backend to resolve from the
+  // connection Secret. The path annotation is still model-owned and must survive a YAML round trip.
+  const connectionPath = deployment.metadata.annotations?.['opendatahub.io/connection-path'];
+  if (connectionPath) {
+    additionalFields.modelPath = connectionPath;
   }
 
   return additionalFields;
