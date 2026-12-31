@@ -81,24 +81,13 @@ class ModelCatalog {
     return cy.findByTestId('deploy-button');
   }
 
-  clickDeployModelButtonWithRetry() {
-    const maxRetries = 6;
-    let attempt = 0;
-    const tryClick = () => {
-      attempt++;
-      cy.log(`Click attempt #${attempt}`);
-      this.findCatalogDeployButton().click();
-
-      cy.location('pathname').then((path) => {
-        if (!path.includes('/ai-hub/models/deployments/deploy') && attempt < maxRetries) {
-          cy.log('Wizard did not open, retrying...');
-          // eslint-disable-next-line cypress/no-unnecessary-waiting
-          cy.wait(2000);
-          tryClick();
-        }
-      });
-    };
-    tryClick();
+  clickDeployModelButton() {
+    this.findCatalogDeployButton()
+      .should('be.visible')
+      .and('be.enabled')
+      .and('not.have.attr', 'aria-disabled', 'true')
+      .click();
+    cy.location('pathname').should('include', '/ai-hub/models/deployments/deploy');
     return this;
   }
 

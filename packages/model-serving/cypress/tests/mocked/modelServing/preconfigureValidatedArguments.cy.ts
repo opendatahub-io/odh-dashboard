@@ -231,7 +231,7 @@ const initIntercepts = ({ toolCalling = true }: { toolCalling?: boolean } = {}) 
 const openWizardFromCatalog = () => {
   initIntercepts();
   modelDetailsPage.visit(SOURCE_ID, MODEL_NAME);
-  modelCatalog.clickDeployModelButtonWithRetry();
+  modelCatalog.clickDeployModelButton();
   modelServingWizard.findPreconfigureStep().should('be.enabled');
 };
 
@@ -306,7 +306,7 @@ describe('Preconfigure deployment validated arguments', () => {
   it('should not show the tool calling checkbox when the toolCalling flag is off', () => {
     initIntercepts({ toolCalling: false });
     modelDetailsPage.visit(SOURCE_ID, MODEL_NAME);
-    modelCatalog.clickDeployModelButtonWithRetry();
+    modelCatalog.clickDeployModelButton();
     modelServingWizard.findPreconfigureStep().should('be.enabled');
     modelServingWizard.findValidatedConfigurationSection('args').should('not.exist');
     modelServingWizard.findValidatedConfigurationOption('tool-calling').should('not.exist');
