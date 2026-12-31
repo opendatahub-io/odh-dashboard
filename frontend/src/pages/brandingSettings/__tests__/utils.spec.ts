@@ -21,6 +21,8 @@ const formValues = (values: Partial<BrandingFormValues> = {}): BrandingFormValue
   ...values,
 });
 
+const NO_FILE_CHANGES = { uploads: [], removes: [] };
+
 const NAMES: [BrandingTextField, string][] = [
   ['productName', 'Product name'],
   ['portalName', 'Portal name'],
@@ -53,7 +55,7 @@ describe('validateBrandingForm', () => {
     ])('should treat a value of only %s as empty', (_, value) => {
       const values = formValues({ [field]: value });
       expect(validateBrandingForm(values)).toStrictEqual({});
-      expect(buildBrandingFormData(values).get(field)).toBe('');
+      expect(buildBrandingFormData(values, NO_FILE_CHANGES).get(field)).toBe('');
     });
 
     it('should refuse 65 characters', () => {
@@ -203,12 +205,11 @@ describe('getPortalNamePlaceholder', () => {
 });
 
 describe('buildBrandingFormData', () => {
-  it('should send every text value as it is stored and nothing about files', () => {
-    const formData = buildBrandingFormData({
-      productName: ' Example ',
-      portalName: '',
-      aboutText: 'One\r\nTwo\n',
-    });
+  it('should send every text value as it is stored, and nothing about files that did not change', () => {
+    const formData = buildBrandingFormData(
+      { productName: ' Example ', portalName: '', aboutText: 'One\r\nTwo\n' },
+      NO_FILE_CHANGES,
+    );
     expect(Object.fromEntries(formData.entries())).toStrictEqual({
       productName: 'Example',
       portalName: '',
@@ -234,6 +235,11 @@ describe('toBrandingRefusal', () => {
       'aboutText',
       'About text: the value is larger than 8 KiB.',
     ],
+    [
+      'logoDark: the file is not a PNG image',
+      'logoDark',
+      'Dashboard dark logo image: the file is not a PNG image.',
+    ],
   ])('should show "%s" on the field %s', (message, field, expected) => {
     expect(toBrandingRefusal(new BrandingApiError(message, 400))).toStrictEqual({
       field,
@@ -243,10 +249,6 @@ describe('toBrandingRefusal', () => {
   });
 
   it.each([
-    [
-      'logoLight: the file is not a PNG image',
-      'Dashboard light logo image: the file is not a PNG image.',
-    ],
     ['remove: the value is not a file slot', 'Remove: the value is not a file slot.'],
     ['constructor: must not be read', 'Constructor: must not be read.'],
     [

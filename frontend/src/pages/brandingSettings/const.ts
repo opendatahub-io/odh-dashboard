@@ -1,5 +1,5 @@
 import type { AccessReviewResourceAttributes } from '@odh-dashboard/k8s-core';
-import type { BrandingSlot, BrandingTextField } from './types';
+import type { BrandingSectionId, BrandingSlot, BrandingTextField } from './types';
 
 /** The dashboard-admin check, the same one core-bff runs before every settings route. */
 export const BRANDING_ACCESS_REVIEW: AccessReviewResourceAttributes = {
@@ -25,11 +25,12 @@ export const BRANDING_RESET_ERROR_ID = 'branding-reset-error';
 
 export const BRANDING_NAME_MAX_LENGTH = 64;
 export const BRANDING_ABOUT_MAX_LENGTH = 1000;
+export const BRANDING_FILE_MAX_KIB = 128;
 
 /** Every text setting on the page: what is checked, compared and sent. */
 export const BRANDING_TEXT_FIELDS: BrandingTextField[] = ['productName', 'aboutText', 'portalName'];
 
-/** The file slots are here because a refusal can name a file that was stored with `oc`. */
+/** With the section in each name of a file: both sections have the same three uploads. */
 export const BRANDING_FIELD_LABELS: Record<BrandingTextField | BrandingSlot, string> = {
   productName: 'Product name',
   portalName: 'Portal name',
@@ -40,4 +41,18 @@ export const BRANDING_FIELD_LABELS: Record<BrandingTextField | BrandingSlot, str
   portalLogoLight: 'Portal light logo image',
   portalLogoDark: 'Portal dark logo image',
   portalFavicon: 'Portal tab icon',
+};
+
+export const BRANDING_SECTION_SLOTS: Record<
+  BrandingSectionId,
+  { light: BrandingSlot; dark: BrandingSlot; icon: BrandingSlot }
+> = {
+  dashboard: { light: 'logoLight', dark: 'logoDark', icon: 'favicon' },
+  portal: { light: 'portalLogoLight', dark: 'portalLogoDark', icon: 'portalFavicon' },
+};
+
+/** The name of the one logo upload "Single" shows. */
+export const BRANDING_SINGLE_LOGO_LABELS: Record<BrandingSectionId, string> = {
+  dashboard: 'Dashboard logo image',
+  portal: 'Portal logo image',
 };

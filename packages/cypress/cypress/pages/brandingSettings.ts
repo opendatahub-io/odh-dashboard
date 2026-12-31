@@ -44,6 +44,50 @@ class BrandingSettings {
     return cy.findByTestId(`branding-helper-${field}`);
   }
 
+  findLogoCard(section: 'dashboard' | 'portal', card: 'single' | 'dual') {
+    return cy.findByTestId(`branding-${section}-logo-${card}`);
+  }
+
+  findLogoRadio(section: 'dashboard' | 'portal', card: 'single' | 'dual') {
+    return this.findLogoCard(section, card).findByRole('radio');
+  }
+
+  findDarkLogoNote(section: 'dashboard' | 'portal') {
+    return cy.findByTestId(`branding-${section}-logo-dark-note`);
+  }
+
+  findFileField(slot: string) {
+    return cy.findByTestId(`branding-file-${slot}`);
+  }
+
+  findFileUpload(slot: string) {
+    return cy.findByTestId(`branding-${slot}`);
+  }
+
+  findFileInput(slot: string) {
+    return this.findFileUpload(slot).find('input[type=file]');
+  }
+
+  findFileName(slot: string) {
+    return this.findFileUpload(slot).findByRole('textbox');
+  }
+
+  findUploadButton(slot: string) {
+    return this.findFileUpload(slot).findByRole('button', { name: 'Upload' });
+  }
+
+  findRemoveButton(slot: string) {
+    return this.findFileUpload(slot).findByRole('button', { name: 'Remove' });
+  }
+
+  findPreview(slot: string) {
+    return cy.findByTestId(`branding-preview-${slot}`);
+  }
+
+  findPreviewBar(slot: string) {
+    return cy.findByTestId(`branding-preview-${slot}-bar`);
+  }
+
   findSaveButton() {
     return cy.findByTestId('branding-save');
   }

@@ -361,26 +361,17 @@ describe('BrandingSettings', () => {
     expect(screen.queryByTestId('branding-error-aboutText')).not.toBeInTheDocument();
   });
 
-  it.each([
-    [
-      'a file the page does not show',
-      new BrandingApiError('logoDark: the file is not a PNG image', 400),
-      'Dashboard dark logo image: the file is not a PNG image.',
-    ],
-    [
-      'the account',
-      new BrandingApiError('your account is not allowed to change the brand settings', 403),
-      'Your account is not allowed to change the brand settings.',
-    ],
-  ])('should show a refusal about %s in the summary', async (_, error, message) => {
+  it('should show a refusal that names no field in the summary', async () => {
     await renderPage(mockBrandingSettings());
     type('productName', 'Other');
-    mockSave.mockRejectedValueOnce(error);
+    mockSave.mockRejectedValueOnce(
+      new BrandingApiError('your account is not allowed to change the brand settings', 403),
+    );
     click('branding-save');
 
     const summary = await screen.findByTestId('branding-save-error');
     expect(summary).toHaveTextContent('The branding settings were not saved');
-    expect(summary).toHaveTextContent(message);
+    expect(summary).toHaveTextContent('Your account is not allowed to change the brand settings.');
     await waitFor(() => expect(summary).toHaveFocus());
     expect(screen.queryByTestId('branding-load-stored')).not.toBeInTheDocument();
     expect(screen.getByTestId('branding-save')).toBeEnabled();

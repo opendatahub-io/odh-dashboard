@@ -15,6 +15,7 @@ import useNotification from '#~/utilities/useNotification';
 import BrandingSection from './BrandingSection';
 import BrandingSettingsFooter from './BrandingSettingsFooter';
 import BrandingTextFormGroup from './BrandingTextFormGroup';
+import BrandingVisualAssets from './BrandingVisualAssets';
 import ResetBrandingModal from './ResetBrandingModal';
 import {
   BRANDING_ABOUT_MAX_LENGTH,
@@ -24,7 +25,15 @@ import {
   BRANDING_SUMMARY_ID,
   BRANDING_TITLE_ID,
 } from './const';
-import type { BrandingRefusal, BrandingSettings, BrandingTextField } from './types';
+import { getFileChanges, getFileLabel, getShownChoices } from './fileUtils';
+import useBrandingFiles from './hooks/useBrandingFiles';
+import type {
+  BrandingRefusal,
+  BrandingSectionId,
+  BrandingSettings,
+  BrandingSlot,
+  BrandingTextField,
+} from './types';
 import {
   buildBrandingFormData,
   formatCount,
@@ -36,6 +45,7 @@ import {
   isBrandingFormDirty,
   toBrandingRefusal,
   validateBrandingForm,
+  withLabel,
 } from './utils';
 
 type BrandingSettingsFormProps = {
@@ -47,6 +57,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
   const { isRHOAI } = useAppContext();
   const [stored, setStored] = React.useState(loadedSettings);
   const [values, setValues] = React.useState(() => getBrandingFormValues(loadedSettings));
+  const { files, chooseCard, chooseFile, removeFile, resetFiles } = useBrandingFiles(stored.files);
   const [pending, setPending] = React.useState<'save' | 'load'>();
   const [refusal, setRefusal] = React.useState<BrandingRefusal & { title: string }>();
   const [reloadError, setReloadError] = React.useState<Error>();
@@ -62,18 +73,31 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
     }
   }, [focusTarget]);
 
-  const clientErrors = validateBrandingForm(values);
+  const fileChanges = getFileChanges(files, stored.files);
+  const fileChoices = getShownChoices(files);
+  const clientErrors: Partial<Record<BrandingTextField | BrandingSlot, string>> =
+    validateBrandingForm(values);
+  fileChoices.forEach(({ slot, problem }) => {
+    if (problem) {
+      clientErrors[slot] = withLabel(getFileLabel(slot, files), problem);
+    }
+  });
   const errors = {
     ...(refusal?.field ? { [refusal.field]: refusal.message } : {}),
     ...clientErrors,
   };
   // The reload error follows a reset that worked: no form is shown, and its edits are gone.
-  const isDirty = !reloadError && isBrandingFormDirty(values, stored);
+  const isDirty =
+    !reloadError &&
+    (isBrandingFormDirty(values, stored) ||
+      fileChanges.uploads.length > 0 ||
+      fileChanges.removes.length > 0);
 
   useBrowserUnloadBlocker(isDirty);
 
-  const showSettings = (settings: BrandingSettings) => {
+  const showSettings = (settings: BrandingSettings, shouldKeepCards = false) => {
     setStored(settings);
+    resetFiles(settings.files, shouldKeepCards);
     setValues(getBrandingFormValues(settings));
     setRefusal(undefined);
   };
@@ -99,11 +123,18 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
     setRefusal(undefined);
     try {
       showSettings(
-        await saveBrandingSettings(buildBrandingFormData(values), stored.resourceVersion),
+        await saveBrandingSettings(
+          buildBrandingFormData(values, fileChanges),
+          stored.resourceVersion,
+        ),
+        true,
       );
       confirmSuccess('Branding settings saved');
     } catch (e) {
-      showRefusal('The branding settings were not saved', toBrandingRefusal(e));
+      showRefusal(
+        'The branding settings were not saved',
+        toBrandingRefusal(e, (slot) => getFileLabel(slot, files)),
+      );
     }
     isPendingRef.current = false;
     setPending(undefined);
@@ -111,6 +142,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
 
   const onDiscard = () => {
     setValues(getBrandingFormValues(stored));
+    resetFiles(stored.files);
     setRefusal(undefined);
     setFocusTarget({ id: BRANDING_TITLE_ID });
   };
@@ -147,6 +179,9 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
     confirmSuccess('Default branding restored');
   };
 
+  const clearRefusal = (field: BrandingTextField | BrandingSlot) =>
+    setRefusal((prev) => (prev?.field === field ? undefined : prev));
+
   const renderField = (
     field: BrandingTextField,
     props: Pick<
@@ -159,11 +194,32 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
       value={values[field]}
       onChange={(value) => {
         setValues((prev) => ({ ...prev, [field]: value }));
-        setRefusal((prev) => (prev?.field === field ? undefined : prev));
+        clearRefusal(field);
       }}
       error={errors[field]}
       isDisabled={!!pending}
       {...props}
+    />
+  );
+
+  const renderVisualAssets = (section: BrandingSectionId) => (
+    <BrandingVisualAssets
+      section={section}
+      files={files}
+      stored={stored}
+      errors={errors}
+      isDisabled={!!pending}
+      onChooseCard={(isDual) => chooseCard(section, isDual)}
+      onChooseFile={(slot, file) => {
+        chooseFile(slot, file);
+        clearRefusal(slot);
+      }}
+      onRemoveFile={(slot) => {
+        removeFile(slot);
+        clearRefusal(slot);
+        // The file name shows what is left. An empty upload turns off the button that had focus.
+        setFocusTarget({ id: getBrandingFieldId(slot) });
+      }}
     />
   );
 
@@ -184,7 +240,12 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
         <BrandingSettingsFooter
           summary={refusal?.field ? undefined : refusal}
           isSaving={pending === 'save'}
-          isSaveDisabled={!!pending || !isDirty || Object.keys(clientErrors).length > 0}
+          isSaveDisabled={
+            !!pending ||
+            !isDirty ||
+            Object.keys(clientErrors).length > 0 ||
+            fileChoices.some(({ isChecking }) => isChecking)
+          }
           isDiscardDisabled={!!pending || !isDirty}
           isResetDisabled={!!pending || !hasStoredBranding(stored)}
           onSave={onSave}
@@ -204,6 +265,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
           id="dashboard"
           title="Dashboard"
           helpContent="These settings change how this dashboard looks for all users: the browser tab, the masthead logo, and the About dialog. The dashboard is the web page you are using now, while the Models-as-a-Service portal is a separate one with its own settings below."
+          visualAssets={renderVisualAssets('dashboard')}
         >
           {renderField('productName', {
             helperText: 'Used as the browser tab title, in the About dialog, and in page texts.',
@@ -231,6 +293,7 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
               <Content component="p">The portal does not show the About text.</Content>
             </>
           }
+          visualAssets={renderVisualAssets('portal')}
         >
           {renderField('portalName', {
             helperText: 'The portal uses the product name when this is empty.',

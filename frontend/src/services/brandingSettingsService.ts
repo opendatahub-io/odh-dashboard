@@ -1,5 +1,5 @@
 import axios from '@odh-dashboard/ui-core/utilities/axios';
-import type { BrandingSettings } from '#~/pages/brandingSettings/types';
+import type { BrandingSettings, BrandingSlot } from '#~/pages/brandingSettings/types';
 
 const BRANDING_SETTINGS_URL = '/core-bff/api/v1/branding/settings';
 
@@ -43,6 +43,10 @@ const rejectWithApiError = ({
 /** Every write needs exactly one precondition: the loaded version, or `*` when nothing was there. */
 const getPrecondition = (resourceVersion: string): Record<string, string> =>
   resourceVersion ? { 'If-Match': resourceVersion } : { 'If-None-Match': '*' };
+
+/** The address of a stored file. The server ignores the hash: it makes the browser load a changed file. */
+export const getBrandingFileUrl = (slot: BrandingSlot, sha256: string): string =>
+  `${BRANDING_SETTINGS_URL}/files/${slot}?v=${sha256}`;
 
 export const getBrandingSettings = (signal?: AbortSignal): Promise<BrandingSettings> =>
   axios

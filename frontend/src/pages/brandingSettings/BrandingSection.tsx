@@ -9,21 +9,24 @@ import {
 import { OutlinedQuestionCircleIcon } from '@patternfly/react-icons';
 import { DashboardPopupIconButton } from '@odh-dashboard/ui-core';
 import FormSection from '#~/components/pf-overrides/FormSection';
+import type { BrandingSectionId } from './types';
 
 type BrandingSectionProps = {
-  id: string;
+  id: BrandingSectionId;
   title: string;
   description?: string;
   helpContent: React.ReactNode;
+  visualAssets: React.ReactNode;
   children: React.ReactNode;
 };
 
-/** One UI's settings: a header with a help popover, then its text fields. */
+/** One UI's settings: a header with a help popover, then its text fields and its images. */
 const BrandingSection: React.FC<BrandingSectionProps> = ({
   id,
   title,
   description,
   helpContent,
+  visualAssets,
   children,
 }) => (
   <FormSection
@@ -61,6 +64,15 @@ const BrandingSection: React.FC<BrandingSectionProps> = ({
       }
     >
       {children}
+    </FormFieldGroup>
+    <FormFieldGroup
+      header={
+        <FormFieldGroupHeader
+          titleText={{ text: 'Visual assets', id: `branding-${id}-assets-title` }}
+        />
+      }
+    >
+      {visualAssets}
     </FormFieldGroup>
   </FormSection>
 );

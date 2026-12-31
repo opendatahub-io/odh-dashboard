@@ -27,8 +27,20 @@ const interceptBrandingAccess = (allowed: boolean) => {
   });
 };
 
-const interceptGet = (answer: object = mockBrandingSettings()) =>
-  cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, answer);
+const SVG_LOGO =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 30"><rect id="r" width="120" height="30" fill="#06c"/></svg>';
+const PNG = Cypress.Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const interceptGet = (answer: object = mockBrandingSettings()) => {
+  cy.intercept(
+    { method: 'GET', pathname: `${BRANDING_PATH}/files/*` },
+    { headers: { 'content-type': 'image/svg+xml; charset=utf-8' }, body: SVG_LOGO },
+  ).as('getStoredFile');
+  return cy.intercept({ method: 'GET', pathname: BRANDING_PATH }, answer);
+};
 
 const refusal = (statusCode: number, message: string) => ({
   statusCode,
@@ -47,6 +59,43 @@ const multipartParts = (body: unknown): Record<string, string> => {
   );
 };
 
+const chooseFile = (slot: string, fileName: string, contents: string | typeof PNG) =>
+  brandingSettings.findFileInput(slot).selectFile(
+    {
+      fileName,
+      contents: typeof contents === 'string' ? Cypress.Buffer.from(contents) : contents,
+    },
+    { force: true },
+  );
+
+const interceptPut = (answer: object) =>
+  cy.intercept({ method: 'PUT', pathname: BRANDING_PATH }, answer).as('saveBranding');
+
+/** The file parts of a save, each with its file name, and the slots it clears. */
+const expectSavedFiles = (files: string[], removes: string[] = []) =>
+  cy.wait('@saveBranding').then(({ request: { body } }) => {
+    const text = body instanceof ArrayBuffer ? new TextDecoder().decode(body) : String(body);
+    const sent = Array.from(text.matchAll(/name="(\w+)"; filename="([^"]+)"/g));
+    expect(sent.map(([, slot, name]) => `${slot}: ${name}`)).to.deep.equal(files);
+    const removed = Array.from(text.matchAll(/name="remove"\r\n(?:[^\r]+\r\n)*\r\n(\w+)/g));
+    expect(removed.map(([, slot]) => slot)).to.deep.equal(removes);
+  });
+
+const assertDrawn = ($image: JQuery<HTMLElement>) => {
+  const [image] = $image;
+  expect(image.tagName).to.equal('IMG');
+  expect(image).to.have.property('naturalWidth').greaterThan(0);
+};
+
+/** The texts of an upload end before the next one starts, also where they take several lines. */
+const assertNoOverlap = (slot: string, nextSlot: string) =>
+  brandingSettings.findFieldHelper(slot).then(($helper) => {
+    const { bottom } = $helper[0].getBoundingClientRect();
+    brandingSettings.findFileField(nextSlot).should(($next) => {
+      expect($next[0].getBoundingClientRect().top, nextSlot).to.be.at.least(bottom);
+    });
+  });
+
 const leave = () => appChrome.findNavItem({ name: 'Projects' }).click();
 
 /** The element is inside the window and nothing covers its middle. */
@@ -59,7 +108,10 @@ const assertSeen = ($element: JQuery<HTMLElement>) => {
   expect(bottom, 'bottom').to.be.at.most(doc.documentElement.clientHeight);
   expect(right, 'right').to.be.at.most(doc.documentElement.clientWidth);
   const onTop = doc.elementFromPoint((left + right) / 2, (top + bottom) / 2);
-  expect(element.contains(onTop), 'is not covered').to.equal(true);
+  // The label of a card's radio button lies over it, so that a click anywhere on the card selects it.
+  const isRadio = element.matches('[type="radio"]');
+  const target = isRadio ? element.parentElement : element;
+  expect(target?.contains(onTop), 'is not covered').to.equal(true);
 };
 
 describe('Branding settings', () => {
@@ -115,8 +167,19 @@ describe('Branding settings', () => {
     [
       () => brandingSettings.findInput('productName'),
       () => brandingSettings.findInput('aboutText'),
+      () => brandingSettings.findLogoRadio('dashboard', 'single'),
+      () => brandingSettings.findFileName('logoLight'),
+      () => brandingSettings.findUploadButton('logoLight'),
+      () => brandingSettings.findRemoveButton('logoLight'),
+      () => brandingSettings.findFileName('favicon'),
+      () => brandingSettings.findUploadButton('favicon'),
       () => brandingSettings.findSectionHelp('portal'),
       () => brandingSettings.findInput('portalName'),
+      () => brandingSettings.findLogoRadio('portal', 'single'),
+      () => brandingSettings.findFileName('portalLogoLight'),
+      () => brandingSettings.findUploadButton('portalLogoLight'),
+      () => brandingSettings.findFileName('portalFavicon'),
+      () => brandingSettings.findUploadButton('portalFavicon'),
       () => brandingSettings.findSaveButton(),
       () => brandingSettings.findDiscardButton(),
       () => brandingSettings.findResetButton(),
@@ -131,14 +194,14 @@ describe('Branding settings', () => {
       brandingSettings.findResetButton().should(assertSeen);
     };
     cy.viewport(1280, 600);
-    brandingSettings.findTitle().scrollIntoView();
+    brandingSettings.findSectionHelp('dashboard').scrollIntoView();
     brandingSettings.findInput('portalName').should(($input) => {
       const { bottom } = $input[0].getBoundingClientRect();
       expect(bottom, 'the form is longer than the window').to.be.greaterThan(600);
     });
     assertActionsSeen();
-    brandingSettings.findFieldHelper('portalName').scrollIntoView();
-    brandingSettings.findFieldHelper('portalName').should(assertSeen);
+    brandingSettings.findFieldHelper('portalFavicon').scrollIntoView();
+    brandingSettings.findFieldHelper('portalFavicon').should(assertSeen);
     assertActionsSeen();
     cy.viewport(375, 700);
     assertActionsSeen();
@@ -387,5 +450,186 @@ describe('Branding settings', () => {
     brandingSettings.visit(false);
     pageNotfound.findPage().should('exist');
     cy.get('@getBranding.all').should('have.length', 0);
+  });
+});
+
+describe('Branding settings files', () => {
+  const { logoLight } = mockBrandingSettings().files;
+  const DARK = logoLight && { ...logoLight, key: 'logo-dark.svg' };
+
+  beforeEach(() => {
+    asProductAdminUser();
+    interceptBrandingAccess(true);
+  });
+
+  it('should show one logo for "Single" and two for "Dual", and lose none before a save', () => {
+    interceptGet(mockBrandingSettings({ files: { logoLight, logoDark: DARK } }));
+    brandingSettings.visit();
+    cy.wait('@getStoredFile').its('request.url').should('contain', '/files/logoLight?v=');
+    cy.wait('@getStoredFile').its('request.url').should('contain', '/files/logoDark?v=');
+    brandingSettings.findPreview('logoLight').should(assertDrawn);
+    brandingSettings.findPreview('logoDark').should(assertDrawn);
+    brandingSettings
+      .findPreviewBar('logoLight')
+      .should('have.css', 'background-color', 'rgb(242, 242, 242)');
+    brandingSettings
+      .findPreviewBar('logoDark')
+      .should('have.css', 'background-color', 'rgb(31, 31, 31)');
+
+    cy.viewport(375, 700);
+    assertNoOverlap('logoLight', 'logoDark');
+    assertNoOverlap('logoDark', 'favicon');
+    cy.viewport(1440, 900);
+
+    // The arrow keys move between the two cards.
+    brandingSettings.findLogoRadio('dashboard', 'dual').focus();
+    cy.press(Cypress.Keyboard.Keys.LEFT);
+    brandingSettings.findLogoRadio('dashboard', 'single').should('be.checked').and('be.focused');
+    brandingSettings.findFileField('logoDark').should('not.exist');
+    brandingSettings.findPreview('logoLight').should(assertDrawn);
+    brandingSettings.findDarkLogoNote('dashboard').should('contain.text', 'removes the dark logo');
+    brandingSettings.findSaveButton().should('be.enabled');
+    cy.testA11y();
+
+    brandingSettings.findLogoCard('dashboard', 'dual').click();
+    brandingSettings.findFileName('logoDark').should('have.value', 'logo-dark.svg');
+    brandingSettings.findDarkLogoNote('dashboard').should('not.exist');
+    brandingSettings.findSaveButton().should('be.disabled');
+
+    brandingSettings.findLogoCard('dashboard', 'single').click();
+    interceptPut(mockBrandingSettings({ resourceVersion: '2' }));
+    interceptGet(mockBrandingSettings({ resourceVersion: '2' }));
+    brandingSettings.findSaveButton().click();
+    expectSavedFiles([], ['logoDark']);
+    brandingSettings.findDarkLogoNote('dashboard').should('not.exist');
+    brandingSettings.visit();
+    brandingSettings.findLogoRadio('dashboard', 'single').should('be.checked');
+  });
+
+  it('should save new files of every kind, and a dark logo alone', () => {
+    interceptGet(mockEmptyBrandingSettings());
+    interceptPut(mockBrandingSettings({ files: { logoDark: DARK } }));
+    brandingSettings.visit();
+    brandingSettings.findLogoCard('dashboard', 'dual').click();
+    chooseFile('logoDark', 'dark.svg', SVG_LOGO);
+    brandingSettings.findPreview('logoDark').should(assertDrawn).and('have.attr', 'src');
+    brandingSettings.findPreviewBar('logoDark').should('have.class', 'm-dark');
+    chooseFile('favicon', 'icon.PNG', PNG);
+    brandingSettings.findPreview('favicon').should(assertDrawn);
+    brandingSettings
+      .findFileUpload('portalLogoLight')
+      .selectFile({ fileName: 'portal.png', contents: PNG }, { action: 'drag-drop', force: true });
+    brandingSettings.findPreview('portalLogoLight').should(assertDrawn);
+    cy.testA11y();
+
+    brandingSettings.findSaveButton().click();
+    expectSavedFiles(['logoDark: dark.svg', 'favicon: icon.PNG', 'portalLogoLight: portal.png']);
+    toastNotifications.findToastNotification(0).should('contain.text', 'Branding settings saved');
+    brandingSettings.findFileName('logoDark').should('have.value', 'logo-dark.svg');
+  });
+
+  it('should save a product name without a logo, without a warning', () => {
+    interceptGet(mockEmptyBrandingSettings());
+    interceptPut(mockBrandingSettings({ productName: 'Example', files: {} }));
+    brandingSettings.visit();
+    brandingSettings.findInput('productName').type('Example');
+    brandingSettings.findDarkLogoNote('dashboard').should('not.exist');
+    brandingSettings.findFieldError('logoLight').should('not.exist');
+    brandingSettings.findSaveButton().click();
+    expectSavedFiles([]);
+    toastNotifications.findToastNotification(0).should('contain.text', 'Branding settings saved');
+    brandingSettings.findSaveError().should('not.exist');
+  });
+
+  it('should refuse a hostile or wrong file without a preview, a request or a frozen page', () => {
+    interceptGet();
+    interceptPut(mockBrandingSettings());
+    brandingSettings.visit();
+    // Every level draws the one before it ten times: a browser would draw 10^30 shapes.
+    const levels = Array.from(
+      { length: 30 },
+      (_, i) => `<g id="l${i + 1}">${`<use href="#l${i}"/>`.repeat(10)}</g>`,
+    );
+    const nested = Array.from(
+      { length: 15 },
+      (_, i) => `<g id="n${i + 1}"><use href="#n${i}"/><use href="#n${i}"/></g>`,
+    );
+    const svgWith = (content: string) =>
+      SVG_LOGO.replace('</svg>', () => `<g id="l0"/><g id="n0"/>${content}</svg>`);
+
+    // The browser draws this second file too, without a url( in the first one.
+    const innerSvg = SVG_LOGO.replace(
+      '<svg ',
+      () =>
+        `<svg style="background-image:image-set('data:image/svg+xml,${encodeURIComponent(
+          svgWith(nested.join('')),
+        )}' 1x)" `,
+    );
+
+    (
+      [
+        ['many.svg', svgWith(levels.join('')), 'more than 32 <use> elements'],
+        ['chain.svg', svgWith(nested.join('')), 'points to content holding another <use>'],
+        ['inner.svg', innerSvg, 'may not contain scripts, event handlers, external references'],
+        ['text.svg', 'Only text', 'the file is not a readable SVG image'],
+        ['empty.png', '', 'the file is empty'],
+        ['large.png', 'x'.repeat(131073), 'the file is larger than 128 KiB'],
+        ['photo.jpg', PNG, 'the file type is not allowed; use .svg, .png'],
+      ] as const
+    ).forEach(([name, contents, message]) => {
+      chooseFile('logoLight', name, contents);
+      brandingSettings
+        .findFieldError('logoLight')
+        .should('contain.text', 'Dashboard logo image: ')
+        .and('contain.text', message);
+      brandingSettings.findPreview('logoLight').should('not.exist');
+      brandingSettings.findSaveButton().should('be.disabled');
+    });
+    cy.testA11y();
+    cy.get('@saveBranding.all').should('have.length', 0);
+
+    brandingSettings.findRemoveButton('logoLight').click();
+    brandingSettings.findFieldError('logoLight').should('not.exist');
+    brandingSettings.findFileName('logoLight').should('have.value', 'logo-light.svg');
+    brandingSettings.findPreview('logoLight').should(assertDrawn);
+  });
+
+  it('should remove a stored file with a save, and bring it back on discard', () => {
+    interceptGet();
+    interceptPut(mockBrandingSettings({ files: {} }));
+    brandingSettings.visit();
+    brandingSettings.findRemoveButton('logoLight').click();
+    brandingSettings.findFileName('logoLight').should('have.value', '').and('be.focused');
+    brandingSettings.findPreview('logoLight').should('not.exist');
+    brandingSettings.findDiscardButton().click();
+    brandingSettings.findFileName('logoLight').should('have.value', 'logo-light.svg');
+
+    brandingSettings.findRemoveButton('logoLight').click();
+    brandingSettings.findSaveButton().click();
+    expectSavedFiles([], ['logoLight']);
+    brandingSettings.findFileName('logoLight').should('have.value', '');
+    brandingSettings.findRemoveButton('logoLight').should('be.disabled');
+  });
+
+  it('should show a refusal of the server on the file it names', () => {
+    interceptGet(mockEmptyBrandingSettings());
+    interceptPut(
+      refusal(400, 'favicon: the file is not a PNG image; upload another file or remove it'),
+    );
+    brandingSettings.visit();
+    chooseFile('favicon', 'icon.png', 'not a picture');
+    brandingSettings.findSaveButton().click();
+    brandingSettings
+      .findFieldError('favicon')
+      .should(
+        'contain.text',
+        'Dashboard tab icon: the file is not a PNG image; upload another file or remove it.',
+      );
+    brandingSettings.findFileName('favicon').should('be.focused').and('have.value', 'icon.png');
+    brandingSettings.findSaveError().should('not.exist');
+    cy.testA11y();
+    brandingSettings.findDiscardButton().click();
+    brandingSettings.findFieldError('favicon').should('not.exist');
+    brandingSettings.findFileName('favicon').should('have.value', '');
   });
 });
