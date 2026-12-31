@@ -163,22 +163,20 @@ const AuthPoliciesTab: React.FC<AuthPoliciesTabProps> = ({ returnTo }) => {
   return (
     <>
       {loaded && (
-        <PageSection isFilled>
-          <AuthPoliciesTable
-            authPolicies={filteredAuthPolicies}
-            setDeleteAuthPolicy={setDeleteAuthPolicy}
-            onClearFilters={onClearFilters}
-            toolbarContent={
-              <AuthPoliciesToolbar
-                filterData={filterData}
-                onFilterUpdate={onFilterUpdate}
-                authPolicies={authPolicies}
-                returnTo={returnTo}
-              />
-            }
-            returnTo={returnTo}
-          />
-        </PageSection>
+        <AuthPoliciesTable
+          authPolicies={filteredAuthPolicies}
+          setDeleteAuthPolicy={setDeleteAuthPolicy}
+          onClearFilters={onClearFilters}
+          toolbarContent={
+            <AuthPoliciesToolbar
+              filterData={filterData}
+              onFilterUpdate={onFilterUpdate}
+              authPolicies={authPolicies}
+              returnTo={returnTo}
+            />
+          }
+          returnTo={returnTo}
+        />
       )}
       {deleteAuthPolicy && (
         <DeleteAuthPolicyModal

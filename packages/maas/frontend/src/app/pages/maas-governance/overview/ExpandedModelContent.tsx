@@ -29,7 +29,6 @@ import {
 } from '~/app/types/event-tracking';
 import { hasHighlightedGroup } from './utils';
 import GroupChips from './GroupChips';
-import styles from './ExpandedModelContent.module.scss';
 
 /** Link state built from the section's return target so resource links return to the originating view. */
 const buildLinkState = (returnTo: string) => ({
@@ -126,9 +125,13 @@ const ExpandableItem: React.FC<ExpandableItemProps> = ({
 
   return (
     <div
-      className={`${styles['maas-expandable-item']}${
-        isHighlighted ? ` ${styles['m-highlighted']}` : ''
-      }`}
+      className="pf-v6-u-mb-sm"
+      style={{
+        border: isHighlighted
+          ? '2px solid var(--pf-t--global--border--color--brand--default)'
+          : '1px solid var(--pf-t--global--border--color--default)',
+        borderRadius: 'var(--pf-t--global--border--radius--medium)',
+      }}
     >
       <Table aria-label={ariaLabel} borders={false} variant="compact">
         <Tbody isExpanded={isExpanded}>
