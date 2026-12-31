@@ -225,9 +225,9 @@ In the browser:
   with no error in the console; only non-blank strings are kept. The shared reader is in ui-core under
   its own import path (`@odh-dashboard/ui-core/utilities/branding`), not in the utilities barrel.
 - The dashboard masthead reads the brand in the dashboard's own header; the MaaS portal reads it through
-  the existing `app.masthead/brand` extension point. The shared shell has no brand logic: it only falls
-  back to its default logo, and checks whether the page has a brand logo so that the default does not show
-  first.
+  the existing `app.masthead/brand` extension point. The only thing the shared shell reads is whether the
+  page has a brand logo, so that its default logo does not show first; otherwise it only falls back to its
+  default logo.
 - Masthead: the brand logo for the current theme (a missing logo of the pair falls back to the other in
   the browser too, as a guard), else the stock logo. A logo wider than the masthead allows gets smaller
   and keeps its shape. The alt text is the block's `logoAltText` when there is one, else the visible

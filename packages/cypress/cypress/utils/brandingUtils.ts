@@ -21,7 +21,7 @@ export const interceptPageBranding = (brand: PageBranding | string, pathname = '
   });
 };
 
-/** Serves an SVG of the given size for every brand logo of the UI at `basePath`. */
+/** Serves an SVG of the given size for every brand logo of the UI at `basePath`, which must end with a slash. */
 export const interceptBrandLogos = (
   { width, height } = { width: 120, height: 36 },
   basePath = '/',
