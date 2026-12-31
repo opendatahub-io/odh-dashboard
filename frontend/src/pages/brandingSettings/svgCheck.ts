@@ -2,7 +2,7 @@
 // and reference they rely on. See docs/branding-svg-allow-list.md and
 // distributions/core-bff/bff/internal/branding/svg.go. In an <img> a file runs no script and loads nothing
 // from other hosts, but nested <use> elements and patterns can keep the tab busy for minutes. core-bff checks
-// the whole file on a save, and decides.
+// the whole file on a save, and decides. Other content that is slow to draw is not limited, here or there.
 
 const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const XLINK_NAMESPACE = 'http://www.w3.org/1999/xlink';
@@ -150,20 +150,18 @@ const checkElements = (root: Element): string | undefined => {
         continue;
       }
       if (localName === 'href') {
-        // Any other address names no id of the file, which has a message of its own for a <use>.
-        const isLocal = LOCAL_HREF.test(value);
-        if (!isLocal && !isUse) {
+        if (!LOCAL_HREF.test(value)) {
           return REFUSED_CONTENT;
         }
-        const target = isLocal ? value.slice(1) : '';
+        const target = value.slice(1);
         node.refs.push(target);
         if (isUse) {
           node.useTargets.push(target);
         }
       }
       const urls = Array.from(value.matchAll(LOCAL_URL), ([, id]) => id);
-      // A backslash can hide a url( in an escape.
-      if (urls.length !== (value.match(URL_OPEN) ?? []).length || value.includes('\\')) {
+      // A backslash can hide a url( in an escape, and image-set( takes an address without url(.
+      if (urls.length !== (value.match(URL_OPEN) ?? []).length || /\\|image-set\(/i.test(value)) {
         return REFUSED_CONTENT;
       }
       const isInherited = namespaceURI === null && INHERITED_PAINT.has(localName);

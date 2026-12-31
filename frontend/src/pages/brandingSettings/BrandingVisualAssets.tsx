@@ -2,7 +2,7 @@ import * as React from 'react';
 import BrandingFileFormGroup from './BrandingFileFormGroup';
 import BrandingLogoCards from './BrandingLogoCards';
 import { BRANDING_SECTION_SLOTS } from './const';
-import { getFileLabel, hasFile } from './fileUtils';
+import { getFileLabel, hasFile, isStoredFileRemoved } from './fileUtils';
 import type {
   BrandingFilesState,
   BrandingSectionId,
@@ -78,7 +78,7 @@ const BrandingVisualAssets: React.FC<BrandingVisualAssetsProps> = ({
         section={section}
         isDual={files.isDual[section]}
         darkLogoNote={
-          !files.isDual[section] && hasFile(dark, files, stored.files)
+          !files.isDual[section] && stored.files[dark] && !isStoredFileRemoved(files.edits[dark])
             ? `Saving removes the dark logo. ${
                 hasFile(light, files, stored.files)
                   ? 'The logo below is then used in light and dark themes.'

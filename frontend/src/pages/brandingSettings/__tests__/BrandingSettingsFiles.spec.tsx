@@ -195,6 +195,25 @@ describe('BrandingSettings files', () => {
       expect(isDirty()).toBe(false);
     });
 
+    it('should show the note for a stored dark logo until it is removed', async () => {
+      await renderPage({ logoDark: DARK });
+      await drop('logoDark', fileOf('new.png'));
+      fireEvent.click(card('single'));
+      expect(note()).toBeInTheDocument();
+
+      fireEvent.click(card('dual'));
+      fireEvent.click(removeButton('logoDark'));
+      fireEvent.click(removeButton('logoDark'));
+      fireEvent.click(card('single'));
+      expect(note()).not.toBeInTheDocument();
+
+      fireEvent.click(card('dual'));
+      await drop('logoDark', fileOf('new.png'));
+      fireEvent.click(card('single'));
+      expect(note()).not.toBeInTheDocument();
+      expect(await save({})).toStrictEqual([['remove', 'logoDark']]);
+    });
+
     it('should show "Single" empty for a dark logo alone, and say what a save does', async () => {
       await renderPage({ logoDark: DARK });
       fireEvent.click(card('single'));
@@ -234,6 +253,9 @@ describe('BrandingSettings files', () => {
       expect(saveButton()).toBeDisabled();
 
       fireEvent.click(card('single'));
+      // A save removes nothing here: no dark logo is stored.
+      expect(note()).not.toBeInTheDocument();
+      expect(isDirty()).toBe(false);
       fireEvent.change(screen.getByTestId('branding-productName'), { target: { value: 'Other' } });
       expect(saveButton()).toBeEnabled();
       expect(await save({ logoLight: LIGHT })).toStrictEqual([]);
@@ -295,6 +317,7 @@ describe('BrandingSettings files', () => {
 
       fireEvent.click(removeButton('favicon'));
       expect(fileName('favicon')).toHaveValue('favicon.ico');
+      expect(fileName('favicon')).toHaveFocus();
       expect(isDirty()).toBe(false);
 
       fireEvent.click(removeButton('favicon'));

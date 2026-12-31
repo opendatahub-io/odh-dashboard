@@ -36,7 +36,6 @@ const STRUCTURE_FILES: Record<string, string> = {
   'use-self.svg': USE_CHAIN,
   'use-of-use.svg': USE_CHAIN,
   'use-missing-id.svg': MISSING_ID,
-  'use-external-file.svg': MISSING_ID,
   'duplicate-id.svg': refusedFor('duplicate ids'),
   'use-in-clip-path.svg': USE_IN_PAINT,
   'use-in-pattern.svg': USE_IN_PAINT,
@@ -56,6 +55,8 @@ const STRUCTURE_FILES: Record<string, string> = {
   'url-data.svg': REFUSED_CONTENT,
   'url-local-then-external.svg': REFUSED_CONTENT,
   'xlink-href-external.svg': REFUSED_CONTENT,
+  'use-external-file.svg': REFUSED_CONTENT,
+  'css-function-image-set.svg': REFUSED_CONTENT,
 };
 
 describe('findSvgProblem', () => {
@@ -104,7 +105,7 @@ describe('findSvgProblem', () => {
 
   it.each([
     ['href="#gone" xlink:href="#r"', MISSING_ID],
-    ['href="#r" xlink:href=" #r"', MISSING_ID],
+    ['href="#r" xlink:href=" #r"', REFUSED_CONTENT],
     ['href="#p" xlink:href="#r" fill="url(#p)"', NESTED_PAINT],
   ])('should check both targets of <use %s>', (attributes, problem) => {
     const pattern = '<pattern id="p" width="1" height="1"/>';
@@ -120,7 +121,7 @@ describe('findSvgProblem', () => {
       (_, i) =>
         `<g id="%75${i}"/><g id="u${i + 1}"><use href="#%75${i}"/><use href="#%75${i}"/></g>`,
     ).join('');
-    expect(check(svgWith(`<rect id="u0"/>${chain}`))).toBe(MISSING_ID);
+    expect(check(svgWith(`<rect id="u0"/>${chain}`))).toBe(REFUSED_CONTENT);
   });
 
   it.each(['fill="url(#%70)"', 'style="fill:url(\'#%70\')"', 'mask="url(#%70)"'])(
@@ -128,6 +129,18 @@ describe('findSvgProblem', () => {
     (attribute) => {
       const patterns = `<pattern id="p"/><g id="%70"/><pattern id="q"><rect ${attribute}/></pattern>`;
       expect(check(svgWith(patterns))).toBe(REFUSED_CONTENT);
+    },
+  );
+
+  it.each(['image-set', '-webkit-image-set', 'IMAGE-SET'])(
+    'should refuse an SVG inside the file that %s( takes without url(',
+    (name) => {
+      const inner = encodeURIComponent(svgWith('<g id="a"><use href="#r"/></g><use href="#a"/>'));
+      const style = `background-image:${name}('data:image/svg+xml,${inner}' 1x)`;
+      expect(check(svgWith(`<g style="${style}"/>`))).toBe(REFUSED_CONTENT);
+      expect(check(svgWith(`<g mask="${name}('data:image/svg+xml,${inner}' 1x)"/>`))).toBe(
+        REFUSED_CONTENT,
+      );
     },
   );
 

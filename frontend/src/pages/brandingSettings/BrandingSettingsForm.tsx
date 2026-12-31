@@ -25,7 +25,7 @@ import {
   BRANDING_SUMMARY_ID,
   BRANDING_TITLE_ID,
 } from './const';
-import { getFileChanges, getFileLabel, getShownChoices, hasFile } from './fileUtils';
+import { getFileChanges, getFileLabel, getShownChoices } from './fileUtils';
 import useBrandingFiles from './hooks/useBrandingFiles';
 import type {
   BrandingRefusal,
@@ -215,12 +215,10 @@ const BrandingSettingsForm: React.FC<BrandingSettingsFormProps> = ({ loadedSetti
         clearRefusal(slot);
       }}
       onRemoveFile={(slot) => {
-        const newFiles = removeFile(slot);
+        removeFile(slot);
         clearRefusal(slot);
-        if (!hasFile(slot, newFiles, stored.files)) {
-          // The upload is empty now, which turns off the button that had focus.
-          setFocusTarget({ id: getBrandingFieldId(slot) });
-        }
+        // The file name shows what is left. An empty upload turns off the button that had focus.
+        setFocusTarget({ id: getBrandingFieldId(slot) });
       }}
     />
   );

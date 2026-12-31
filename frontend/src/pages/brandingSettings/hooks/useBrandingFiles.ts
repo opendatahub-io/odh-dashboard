@@ -1,5 +1,9 @@
 import * as React from 'react';
-import { findFileProblem, getStoredCards } from '#~/pages/brandingSettings/fileUtils';
+import {
+  findFileProblem,
+  getStoredCards,
+  isStoredFileRemoved,
+} from '#~/pages/brandingSettings/fileUtils';
 import type {
   BrandingFilesState,
   BrandingSectionId,
@@ -11,8 +15,8 @@ type BrandingFiles = {
   files: BrandingFilesState;
   chooseCard: (section: BrandingSectionId, isDual: boolean) => void;
   chooseFile: (slot: BrandingSlot, file: File) => void;
-  /** Takes back a chosen file first, and removes the stored one after that. Returns the new state. */
-  removeFile: (slot: BrandingSlot) => BrandingFilesState;
+  /** Takes back a chosen file first, and removes the stored one after that. */
+  removeFile: (slot: BrandingSlot) => void;
   /** Drops the edits. After a save the cards stay as they are, although one stored logo opens "Single". */
   resetFiles: (stored: BrandingSettings['files'], shouldKeepCards?: boolean) => void;
 };
@@ -29,8 +33,7 @@ const useBrandingFiles = (stored: BrandingSettings['files']): BrandingFiles => {
 
   const chooseFile: BrandingFiles['chooseFile'] = (slot, file) => {
     setFiles((prev) => {
-      const edit = prev.edits[slot];
-      const isStoredRemoved = typeof edit === 'object' ? edit.isStoredRemoved : edit === 'remove';
+      const isStoredRemoved = isStoredFileRemoved(prev.edits[slot]);
       return {
         ...prev,
         edits: { ...prev.edits, [slot]: { file, isChecking: true, isStoredRemoved } },
@@ -47,16 +50,12 @@ const useBrandingFiles = (stored: BrandingSettings['files']): BrandingFiles => {
     );
   };
 
-  const removeFile: BrandingFiles['removeFile'] = (slot) => {
-    const edit = files.edits[slot];
-    const isTakenBack = typeof edit === 'object' && !edit.isStoredRemoved;
-    const newFiles: BrandingFilesState = {
-      ...files,
-      edits: { ...files.edits, [slot]: isTakenBack ? undefined : 'remove' },
-    };
-    setFiles(newFiles);
-    return newFiles;
-  };
+  const removeFile: BrandingFiles['removeFile'] = (slot) =>
+    setFiles((prev) => {
+      const edit = prev.edits[slot];
+      const isTakenBack = !!edit && !isStoredFileRemoved(edit);
+      return { ...prev, edits: { ...prev.edits, [slot]: isTakenBack ? undefined : 'remove' } };
+    });
 
   const resetFiles: BrandingFiles['resetFiles'] = (newStored, shouldKeepCards = false) =>
     setFiles((prev) => ({

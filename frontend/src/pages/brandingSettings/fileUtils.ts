@@ -9,6 +9,7 @@ import type {
   BrandingChosenFile,
   BrandingFile,
   BrandingFileChanges,
+  BrandingFileEdit,
   BrandingFilesState,
   BrandingSectionId,
   BrandingSettings,
@@ -76,6 +77,10 @@ export const getStoredCards = (stored: StoredFiles): BrandingFilesState['isDual'
   dashboard: !!stored.logoDark,
   portal: !!stored.portalLogoDark,
 });
+
+/** Whether the page removed the stored file, also when another file was chosen after that. */
+export const isStoredFileRemoved = (edit?: BrandingFileEdit): boolean =>
+  typeof edit === 'object' ? edit.isStoredRemoved : edit === 'remove';
 
 /** Whether the slot has a file, chosen or stored, that is not removed. */
 export const hasFile = (

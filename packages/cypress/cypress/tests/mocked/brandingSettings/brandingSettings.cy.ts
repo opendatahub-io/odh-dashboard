@@ -557,10 +557,20 @@ describe('Branding settings files', () => {
     const svgWith = (content: string) =>
       SVG_LOGO.replace('</svg>', () => `<g id="l0"/><g id="n0"/>${content}</svg>`);
 
+    // The browser draws this second file too, without a url( in the first one.
+    const innerSvg = SVG_LOGO.replace(
+      '<svg ',
+      () =>
+        `<svg style="background-image:image-set('data:image/svg+xml,${encodeURIComponent(
+          svgWith(nested.join('')),
+        )}' 1x)" `,
+    );
+
     (
       [
         ['many.svg', svgWith(levels.join('')), 'more than 32 <use> elements'],
         ['chain.svg', svgWith(nested.join('')), 'points to content holding another <use>'],
+        ['inner.svg', innerSvg, 'may not contain scripts, event handlers, external references'],
         ['text.svg', 'Only text', 'the file is not a readable SVG image'],
         ['empty.png', '', 'the file is empty'],
         ['large.png', 'x'.repeat(131073), 'the file is larger than 128 KiB'],
