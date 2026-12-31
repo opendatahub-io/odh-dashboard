@@ -383,6 +383,68 @@ describe('Application', () => {
       shouldShowLogo(aboutDialog.findLogo(`${productName} logo`), logoLight);
     });
 
+    describe('when a logo cannot be loaded', () => {
+      const stockLogo = (theme: string) =>
+        `${new URL(Cypress.config('baseUrl') ?? '').origin}/images/odh-logo-${theme}-theme.svg`;
+      const removeLogos = (pathname: string) =>
+        cy.intercept({ method: 'GET', pathname }, { statusCode: 404, body: 'Not found' });
+
+      beforeEach(() => {
+        interceptPageBranding(mockPageBranding({ logoLight, logoDark }));
+      });
+
+      it("should show the stock logo in that theme only, not the other theme's logo", () => {
+        removeLogos('/branding/logo-light.svg');
+        appChrome.visit();
+
+        appChrome.findLightThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('light'));
+        appChrome.findDarkThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), logoDark);
+        appChrome.findLightThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('light'));
+        aboutDialog.show();
+        shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), stockLogo('light'));
+      });
+
+      it('should show the stock logo of the theme when both logos are missing', () => {
+        removeLogos('/branding/*');
+        appChrome.visit();
+
+        appChrome.findLightThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('light'));
+        appChrome.findDarkThemeToggle().click();
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('dark'));
+        aboutDialog.show();
+        shouldShowLogo(aboutDialog.findLogo('Acme AI logo'), stockLogo('dark'));
+      });
+
+      it('should show the stock logo after the brand was reset and the theme changed without a reload', () => {
+        // The browser can prefer dark, and then the page would load the dark logo before the reset.
+        cy.on('window:before:load', (win) => {
+          win.localStorage.setItem('odh.dashboard.ui.colorScheme', JSON.stringify('light'));
+        });
+        appChrome.visit();
+        shouldShowLogo(appChrome.findMastheadLogo(), logoLight);
+
+        removeLogos('/branding/*').as('removedLogo');
+        appChrome.findDarkThemeToggle().click();
+        cy.wait('@removedLogo');
+        shouldShowLogo(appChrome.findMastheadLogo(), stockLogo('dark'));
+      });
+
+      it('should request each logo once when the stock logo fails too', () => {
+        removeLogos('/branding/*').as('brandLogo');
+        removeLogos('/images/odh-logo-*').as('stockLogo');
+        appChrome.visit();
+        appChrome.findMastheadLogo().should('have.attr', 'src').and('contain', '/images/odh-logo-');
+        cy.wait('@stockLogo');
+        appChrome.findHelpButton().click();
+        cy.get('@brandLogo.all').should('have.length', 1);
+        cy.get('@stockLogo.all').should('have.length', 1);
+      });
+    });
+
     it('should be unbranded without a brand block', () => {
       appChrome.visit();
 

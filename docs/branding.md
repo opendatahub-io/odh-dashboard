@@ -8,7 +8,8 @@ set it on Settings > Branding; cluster admins can set the same ConfigMap with `o
 ([Branding for Admins](branding-admin.md)).
 
 This is the design the branding code follows. When the code and this doc disagree, one of them has a
-bug: fix the code, or fix the doc in the same PR.
+bug: fix the code, or fix the doc in the same PR. The parts of the Branding page that are not built yet are
+named in [The Branding Page](branding-settings.md#the-branding-page).
 
 ## How It Fits Together
 
@@ -230,6 +231,9 @@ In the browser:
   the browser too, as a guard), else the stock logo. A logo wider than the masthead allows gets smaller
   and keeps its shape. The alt text is the block's `logoAltText` when there is one, else the visible
   product name.
+- A brand logo that cannot be loaded gives way to the stock logo, in the masthead and the About dialog,
+  until the page is reloaded; the brand's logo for the other theme is not used instead, because it can be
+  invisible on this background. A page that was open during a reset can still ask for the removed logos.
 - Portal logo alt text: the brand's name, else `MaaS Portal`, as a default: UX decides the portal's
   default alt text. UX also decides the portal logo's height cap (36 px is the value used so far). While
   the masthead extension loads: nothing when the page has a brand logo, else the shell's default logo.
@@ -249,7 +253,7 @@ In the browser:
 - Named exceptions, each with `eslint-disable-next-line no-restricted-syntax -- <reason>`: the formal
   product in a documentation link title or a support or entitlement statement; the release-name enums
   (`frontend/src/types.ts`, `backend/src/types.ts`); the default About text and default release names in
-  `frontend/src/app/aboutDialogText.ts`.
+  `frontend/src/app/AboutDialog.tsx`.
 - A package that sets its own `no-restricted-syntax` replaces the shared one. For each frontend with its
   own ESLint root config, check with `eslint --print-config` that the rule carries the product-name
   selectors.
@@ -387,9 +391,9 @@ Branding has no dashboard feature flag. `--branding-ui` (env `BRANDING_UI`) on c
   read the new brand yet and show the old one.
 - A pod that starts while the stored brand is invalid shows the default look, while pods that were
   already running keep the last valid brand, so replicas can differ until the brand is fixed.
-- A failed read is only logged; the page shows Loading, not a reason.
-- The Branding page shows the state of the dashboard pod that answered. Whether the MaaS portal read the
-  brand is visible only on its config route and in its logs.
+- A failed read is only logged; the status in the settings GET is Loading, without a reason.
+- That status is the one of the dashboard pod that answered. Whether the MaaS portal read the brand is
+  visible only on its config route and in its logs.
 - Colors and themes are not part of the brand.
 
 ## Out of Scope
@@ -414,17 +418,18 @@ Branding has no dashboard feature flag. `--branding-ui` (env `BRANDING_UI`) on c
 These may change parts of this design. Each item says what is built now and what changes if the
 decision goes the other way.
 
-- Status and version on the config route, and per-pod status in the settings response and on the page.
-  If dropped: the config route keeps `page` only; the settings response loses `status` and the
-  read-before-status step; the page keeps its post-save message.
-- `changedAt` (the `dashboard.opendatahub.io/branding-changed-at` annotation). If dropped: the annotation
-  write, the field and the page's "last saved" go.
+- Status and version on the config route, and per-pod status in the settings response. The page does not
+  show the status. If dropped: the config route keeps `page` only; the settings response loses `status`
+  and the read-before-status step; the page keeps its post-save message.
+- `changedAt` (the `dashboard.opendatahub.io/branding-changed-at` annotation). The page
+  does not show it. If dropped: the annotation write and the field go.
 - The catch-up read for an unknown file version. If dropped: an unknown version gets the current file
-  with `no-store` (or 404 when there is none), Node's 2 s file timeout goes back to the normal proxy
-  timeout, and the page offers "Reload page" only about 6 seconds after a save.
+  with `no-store` (or 404 when there is none), and Node's 2 s file timeout goes back to the normal
+  proxy timeout.
 - Detection that the brand changed elsewhere, on the page: built only if the status model keeps
   refreshes. The conflict path is required either way.
-- A warning for a very wide logo on the page: built now, behind UX's call; dropped if UX removes it.
+- A warning for a very wide logo on the page: not built yet; comes with the logo fields (RHAI-151233) if UX
+  keeps it.
 - Polling instead of a watch. Built now: a metadata read every 5 s, which needs only `get`. To revisit
   once core-bff is the only dashboard backend: a watch on the one ConfigMap. It needs `list` and `watch`
   on that name (RBAC allows them by `resourceNames` only when the request selects `metadata.name`), so

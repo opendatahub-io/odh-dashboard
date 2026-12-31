@@ -42,6 +42,7 @@ import MastheadProjectSelector from './MastheadProjectSelector';
 
 interface HeaderToolsProps {
   onNotificationsClick: () => void;
+  logoSrc: string;
 }
 
 type Props = HeaderToolsProps & FeatureFlagLauncherProps;
@@ -59,7 +60,11 @@ const ThemeAutoIcon = (
   </svg>
 );
 
-const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlagsProps }) => {
+const HeaderTools: React.FC<Props> = ({
+  onNotificationsClick,
+  logoSrc,
+  ...devFeatureFlagsProps
+}) => {
   const [userMenuOpen, setUserMenuOpen] = React.useState(false);
   const [helpMenuOpen, setHelpMenuOpen] = React.useState(false);
   const [aboutShown, setAboutShown] = React.useState(false);
@@ -382,7 +387,7 @@ const HeaderTools: React.FC<Props> = ({ onNotificationsClick, ...devFeatureFlags
           </Dropdown>
         </ToolbarItem>
       </ToolbarContent>
-      {aboutShown ? <AboutDialog onClose={() => setAboutShown(false)} /> : null}
+      {aboutShown ? <AboutDialog logoSrc={logoSrc} onClose={() => setAboutShown(false)} /> : null}
     </Toolbar>
   );
 };
