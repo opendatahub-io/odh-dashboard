@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -17,6 +18,8 @@ import (
 // AITenantsRepository reads AITenants with the BFF's service account, because callers may not read them.
 type AITenantsRepository struct {
 	namespace     string
+	clientMu      sync.Mutex
+	client        dynamic.Interface
 	clientFactory func() (dynamic.Interface, error)
 }
 
@@ -33,7 +36,7 @@ func (r *AITenantsRepository) TenantNamespace(ctx context.Context, tenant models
 		return tenant.TenantNamespace, nil
 	}
 
-	client, err := r.clientFactory()
+	client, err := r.getClient()
 	if err != nil {
 		return "", err
 	}
@@ -54,4 +57,20 @@ func (r *AITenantsRepository) TenantNamespace(ctx context.Context, tenant models
 		return "", errors.New("AITenant has no status.tenantNamespace yet")
 	}
 	return namespace, nil
+}
+
+// getClient shares one service-account client across tenant lookups. Failed initialization is retried so a
+// temporary credential issue does not persist.
+func (r *AITenantsRepository) getClient() (dynamic.Interface, error) {
+	r.clientMu.Lock()
+	defer r.clientMu.Unlock()
+	if r.client != nil {
+		return r.client, nil
+	}
+	client, err := r.clientFactory()
+	if err != nil {
+		return nil, err
+	}
+	r.client = client
+	return client, nil
 }
