@@ -1,7 +1,6 @@
 import React from 'react';
 /* eslint-disable no-restricted-imports -- PF Select with SelectGroup+ToggleGroup is required for the PatternFly masthead theme switcher pattern; project wrappers do not support grouped toggle-group content */
 import {
-  Brand,
   Divider,
   Masthead,
   MastheadBrand,
@@ -31,9 +30,9 @@ import {
   isMastheadToolbarItemExtension,
 } from '@odh-dashboard/plugin-core/extension-points';
 import { useAppearanceSwitcherFocus } from '@odh-dashboard/ui-core/hooks';
+import { getBrandLogo, PAGE_BRANDING } from '@odh-dashboard/ui-core/utilities/branding';
+import ShellDefaultLogo from './ShellDefaultLogo';
 import { useThemeContext } from './ThemeContext';
-import logoLight from './images/red-hat-ai-light.svg';
-import logoDark from './images/red-hat-ai-dark.svg';
 
 const ShellBrandLink: React.FC<React.ComponentProps<'a'>> = ({ href = '/', ...props }) => (
   <Link {...props} to={href} />
@@ -61,21 +60,21 @@ const ShellBrand: React.FC = () => {
     return (
       <MastheadBrand>
         <MastheadLogo component={ShellBrandLink} href={href} data-testid="masthead-logo">
-          <LazyCodeRefComponent key={brandExtensions[0].uid} component={logoComponent} />
+          <LazyCodeRefComponent
+            key={brandExtensions[0].uid}
+            component={logoComponent}
+            // On a page with a brand logo the default logo must not show before the brand's.
+            fallback={getBrandLogo(PAGE_BRANDING, theme) ? null : <ShellDefaultLogo />}
+          />
         </MastheadLogo>
       </MastheadBrand>
     );
   }
 
-  const logo = theme === 'dark' ? logoDark : logoLight;
-
   return (
     <MastheadBrand>
       <MastheadLogo component={ShellBrandLink} href="/" data-testid="masthead-logo">
-        <Brand
-          src={`data:image/svg+xml,${encodeURIComponent(logo)}`}
-          alt="Red Hat AI (placeholder)"
-        />
+        <ShellDefaultLogo />
       </MastheadLogo>
     </MastheadBrand>
   );

@@ -98,7 +98,7 @@ module.exports = ({
           // SVGs under packages/*/images/ are used as <img src> — they need a
           // URL (data URI), not raw markup. bgimages/ also needs data URIs.
           // Base shell logos (distributions/base/src/images/) intentionally use
-          // raw-loader so ShellHeader can encodeURIComponent the markup itself.
+          // raw-loader so ShellDefaultLogo can encodeURIComponent the markup itself.
           include: (input) => input.indexOf('bgimages') > -1 || isImagesDirSvg(input),
           use: {
             loader: 'svg-url-loader',

@@ -1,0 +1,5 @@
+.maas-portal__brand-logo {
+  // The masthead limits the logo's width: a wider logo gets smaller instead of losing its shape.
+  object-fit: contain;
+  object-position: left center;
+}

@@ -1,6 +1,7 @@
 import { PluginStore } from '@odh-dashboard/plugin-core';
 import type { Extension } from '@openshift/dynamic-plugin-sdk';
 import {
+  isMastheadBrandExtension,
   SUPPRESS_EXTENSION_TYPE,
   PATCH_EXTENSION_TYPE,
 } from '@odh-dashboard/plugin-core/extension-points';
@@ -185,6 +186,12 @@ describe('MaaS Portal extensions', () => {
       observabilityDashboard: true,
     });
   };
+
+  it('should provide the masthead logo without any feature flag', () => {
+    const brands = new PluginStore(buildCatalog()).getExtensions().filter(isMastheadBrandExtension);
+
+    expect(brands).toHaveLength(1);
+  });
 
   it('should suppress AI assets and expose the Models page by default', () => {
     const store = new PluginStore(buildCatalog());
