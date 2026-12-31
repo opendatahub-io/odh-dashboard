@@ -79,17 +79,57 @@ const passThroughCatch = (fastify: KubeFastifyInstance) => (error: Error) => {
   throw error;
 };
 
+const classifyTextProxyFailure = (rawData: string): string => {
+  // Error bodies can contain credentials or injected log lines. Log only fixed categories.
+  const prefix = rawData.slice(0, 512);
+  if (
+    /upstream (?:connect error|connection (?:refused|reset))|disconnect\/reset before headers/i.test(
+      prefix,
+    )
+  ) {
+    return 'upstream connection failure';
+  }
+  if (/upstream.*tim(?:eout|ed out)|gateway timeout/i.test(prefix)) {
+    return 'upstream timeout';
+  }
+  if (/no healthy upstream|upstream service unavailable/i.test(prefix)) {
+    return 'upstream unavailable';
+  }
+  return prefix.trim() ? 'unrecognized response body' : 'no diagnostic text in response prefix';
+};
+
 export const passThroughText = (
   fastify: KubeFastifyInstance,
   request: OauthFastifyRequest,
   data: PassThroughData,
 ): Promise<string> => {
-  return (
-    proxyCall(fastify, request, data)
-      // TODO: is there bad text states that we want to error out on?
-      .then(([rawData]) => rawData) // noop intentionally until above inquiry is figured out
-      .catch(passThroughCatch(fastify))
-  );
+  // Only transport failures belong to the catch handler, not upstream Status responses.
+  return proxyCall(fastify, request, data)
+    .catch(passThroughCatch(fastify))
+    .then(([rawData, { code }]) => {
+      if (code === undefined || code < 400) {
+        return rawData;
+      }
+
+      let response: unknown;
+      try {
+        response = JSON.parse(rawData);
+      } catch {
+        // The upstream error body may be empty or non-JSON.
+      }
+      if (isK8sStatus(response)) {
+        throw { code, response };
+      }
+      fastify.log.error(
+        {
+          statusCode: code,
+          bodyBytes: Buffer.byteLength(rawData),
+          diagnostic: classifyTextProxyFailure(rawData),
+        },
+        'Kube text proxy received a non-Status error response',
+      );
+      throw { code, response: toK8sFailureStatus(code, 'Kubernetes request failed') };
+    });
 };
 
 export const passThroughResource = <

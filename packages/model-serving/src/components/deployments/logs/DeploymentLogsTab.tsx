@@ -154,20 +154,11 @@ const DeploymentLogsTab: React.FC<DeploymentLogsTabProps> = ({
       case PodLogSnapshotStatus.UNAVAILABLE:
         return <Alert isInline variant="warning" title={unavailable} />;
       case PodLogSnapshotStatus.NOT_STARTED:
-        return (
-          <Alert
-            isInline
-            variant="info"
-            title="This container has not started yet. Refresh to check for logs again."
-          />
-        );
       case PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE:
         return (
-          <Alert
-            isInline
-            variant="info"
-            title="No previous container instance logs are available."
-          />
+          <Alert isInline variant="info" title="No logs found">
+            {state.message}
+          </Alert>
         );
       case PodLogSnapshotStatus.FETCH_ERROR:
         return <Alert isInline variant="danger" title="Could not fetch container logs." />;

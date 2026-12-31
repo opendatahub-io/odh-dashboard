@@ -1,5 +1,7 @@
 import React, { useEffect } from 'react';
+import { K8sStatusError } from '@odh-dashboard/k8s-core';
 import {
+  Alert,
   Button,
   Checkbox,
   DropdownGroup,
@@ -46,8 +48,9 @@ interface LogsTabProps {
   isCached: boolean;
 }
 
-const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
-  const { namespace } = usePipelinesAPI();
+type TaskLogsProps = LogsTabProps & { namespace: string };
+
+const TaskLogs: React.FC<TaskLogsProps> = ({ task, isCached, namespace }) => {
   const podName = isCached ? '' : task.status?.podName ?? '';
   const isFailedPod = task.status?.state === ExecutionStateKF.FAILED;
   const {
@@ -63,7 +66,7 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
   const [isPaused, setIsPaused] = React.useState(false);
   const containerName = selectedContainer?.name ?? '';
   const [open, setOpen] = React.useState(false);
-  const [logs, logsLoaded, logsError] = useFetchLogs(
+  const [logs, logsLoaded, logsError, retryLogs] = useFetchLogs(
     podName,
     containerName,
     !isPaused,
@@ -200,7 +203,14 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
     }
   };
 
-  const error = podError || logsError || downloadError;
+  const error = podError || logsError;
+  const showWaiting =
+    podStatus?.podInitializing &&
+    !podError &&
+    (!logsError ||
+      (logsError instanceof K8sStatusError &&
+        logsError.statusObject.code === 400 &&
+        /container .+ is waiting to start\b/i.test(logsError.message)));
   const loaded = podLoaded && logsLoaded;
   let data: string;
   if (error || podStatus?.podInitializing || isCached) {
@@ -218,7 +228,21 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
   return (
     <Stack hasGutter>
       <StackItem>
-        {!podStatus?.podInitializing && (
+        {showWaiting ? (
+          <Alert
+            component="h2"
+            isInline
+            variant="info"
+            title="Waiting for the container to start"
+            actionLinks={
+              <Button variant="link" isInline onClick={retryLogs}>
+                Retry logs
+              </Button>
+            }
+          >
+            {logsError?.message}
+          </Alert>
+        ) : (
           <LogsTabStatus
             podError={podError}
             podName={podName}
@@ -230,10 +254,18 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
             isLogsAvailable={podContainers.length !== 1 && !!logs}
             onDownload={onDownload}
             onDownloadAll={onDownloadAll}
+            onRetryLogs={!podError && logsError ? retryLogs : undefined}
             rawLogsLink={rawLogsLink}
           />
         )}
       </StackItem>
+      {downloadError && (
+        <StackItem>
+          <Alert isInline variant="danger" title="Could not download step logs">
+            {downloadError.message}
+          </Alert>
+        </StackItem>
+      )}
       <StackItem isFilled id="dashboard-logviewer" style={{ position: 'relative' }}>
         <div
           style={{
@@ -251,12 +283,13 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
             logViewerRef={logViewerRef}
             isTextWrapped={isTextWrapped}
             toolbar={
-              !error &&
-              !isCached && (
+              !podError &&
+              !isCached &&
+              (!logsError || podContainers.length > 1) && (
                 <Toolbar className={isFullScreen ? 'pf-v6-u-p-sm' : ''}>
                   <ToolbarContent>
                     <ToolbarGroup align={{ default: 'alignStart' }} gap={{ default: 'gapNone' }}>
-                      {!showSearchbar && (
+                      {(!showSearchbar || logsError) && (
                         <ToolbarItem gap={{ default: 'gapSm' }} style={{ maxWidth: '200px' }}>
                           <Dropdown
                             isOpen={open}
@@ -322,23 +355,25 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
                           </Dropdown>
                         </ToolbarItem>
                       )}
-                      <ToolbarItem gap={{ default: 'gapNone' }} style={{ maxWidth: '300px' }}>
-                        <LogViewerSearch
-                          onFocus={() => {
-                            if (!podStatus?.completed && logsLoaded) {
-                              setIsPaused(true);
-                            }
-                          }}
-                          placeholder="Search"
-                          minSearchChars={0}
-                          expandableInput={{
-                            isExpanded: showSearchbar,
-                            onToggleExpand,
-                            toggleAriaLabel: 'Expandable search input toggle',
-                          }}
-                        />
-                      </ToolbarItem>
-                      {!podStatus?.completed && (
+                      {!logsError && (
+                        <ToolbarItem gap={{ default: 'gapNone' }} style={{ maxWidth: '300px' }}>
+                          <LogViewerSearch
+                            onFocus={() => {
+                              if (!podStatus?.completed && logsLoaded) {
+                                setIsPaused(true);
+                              }
+                            }}
+                            placeholder="Search"
+                            minSearchChars={0}
+                            expandableInput={{
+                              isExpanded: showSearchbar,
+                              onToggleExpand,
+                              toggleAriaLabel: 'Expandable search input toggle',
+                            }}
+                          />
+                        </ToolbarItem>
+                      )}
+                      {!logsError && !podStatus?.completed && (
                         <ToolbarItem gap={{ default: 'gapNone' }}>
                           <Button
                             variant={!logsLoaded ? 'plain' : isPaused ? 'plain' : 'link'}
@@ -367,81 +402,83 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
                         </ToolbarItem>
                       )}
                     </ToolbarGroup>
-                    <ToolbarGroup align={{ default: 'alignEnd' }}>
-                      <ToolbarItem alignSelf="center">
-                        <Checkbox
-                          label="Wrap text"
-                          aria-label="wrap text checkbox"
-                          isChecked={isTextWrapped}
-                          id="wrap-text-checkbox"
-                          onChange={(_event, value) => setIsTextWrapped(value)}
-                        />
-                      </ToolbarItem>
-                      <ToolbarItem gap={{ default: 'gapNone' }}>
-                        {downloading && <Spinner size="sm" className="pf-v6-u-my-sm" />}
-                        {podContainers.length <= 1 ? (
-                          <Tooltip position="top" content={<div>Download current step log</div>}>
-                            <Button
-                              onClick={onDownload}
-                              variant="link"
-                              aria-label="Download current step log"
-                              icon={<DownloadIcon />}
-                              isDisabled={!canDownload || !logs}
-                            />
-                          </Tooltip>
-                        ) : (
-                          <Tooltip content="Download">
-                            <DownloadDropdown
-                              onDownload={onDownload}
-                              onDownloadAll={onDownloadAll}
-                              isSingleStepLogsEmpty={!logs}
-                            />
-                          </Tooltip>
-                        )}
-                      </ToolbarItem>
-                      <ToolbarItem gap={{ default: 'gapNone' }}>
-                        <Dropdown
-                          popperProps={{ position: 'right' }}
-                          isOpen={isKebabOpen}
-                          onOpenChange={(isOpen: boolean) => setIsKebabOpen(isOpen)}
-                          toggle={(toggleRef) => (
-                            <MenuToggle
-                              ref={toggleRef}
-                              variant="plain"
-                              data-testid="logs-kebab-toggle"
-                              onClick={() => {
-                                setIsKebabOpen(!isKebabOpen);
-                              }}
-                              isExpanded={isKebabOpen}
-                            >
-                              <EllipsisVIcon />
-                            </MenuToggle>
+                    {!logsError && (
+                      <ToolbarGroup align={{ default: 'alignEnd' }}>
+                        <ToolbarItem alignSelf="center">
+                          <Checkbox
+                            label="Wrap text"
+                            aria-label="wrap text checkbox"
+                            isChecked={isTextWrapped}
+                            id="wrap-text-checkbox"
+                            onChange={(_event, value) => setIsTextWrapped(value)}
+                          />
+                        </ToolbarItem>
+                        <ToolbarItem gap={{ default: 'gapNone' }}>
+                          {downloading && <Spinner size="sm" className="pf-v6-u-my-sm" />}
+                          {podContainers.length <= 1 ? (
+                            <Tooltip position="top" content={<div>Download current step log</div>}>
+                              <Button
+                                onClick={onDownload}
+                                variant="link"
+                                aria-label="Download current step log"
+                                icon={<DownloadIcon />}
+                                isDisabled={!canDownload || !logs}
+                              />
+                            </Tooltip>
+                          ) : (
+                            <Tooltip content="Download">
+                              <DownloadDropdown
+                                onDownload={onDownload}
+                                onDownloadAll={onDownloadAll}
+                                isSingleStepLogsEmpty={!logs}
+                              />
+                            </Tooltip>
                           )}
-                          shouldFocusToggleOnSelect
-                        >
-                          <DropdownList>
-                            <DropdownItem
-                              isDisabled={!logs}
-                              to={rawLogsLink}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              icon={<OutlinedWindowRestoreIcon />}
-                              aria-label="View raw logs"
-                              data-testid="raw-logs"
-                            >
-                              View raw logs
-                            </DropdownItem>
-                            <DropdownItem
-                              onClick={onExpandClick}
-                              key="action"
-                              icon={!isFullScreen ? <ExpandIcon /> : <CompressIcon />}
-                            >
-                              {!isFullScreen ? 'Expand' : 'Collapse'}
-                            </DropdownItem>
-                          </DropdownList>
-                        </Dropdown>
-                      </ToolbarItem>
-                    </ToolbarGroup>
+                        </ToolbarItem>
+                        <ToolbarItem gap={{ default: 'gapNone' }}>
+                          <Dropdown
+                            popperProps={{ position: 'right' }}
+                            isOpen={isKebabOpen}
+                            onOpenChange={(isOpen: boolean) => setIsKebabOpen(isOpen)}
+                            toggle={(toggleRef) => (
+                              <MenuToggle
+                                ref={toggleRef}
+                                variant="plain"
+                                data-testid="logs-kebab-toggle"
+                                onClick={() => {
+                                  setIsKebabOpen(!isKebabOpen);
+                                }}
+                                isExpanded={isKebabOpen}
+                              >
+                                <EllipsisVIcon />
+                              </MenuToggle>
+                            )}
+                            shouldFocusToggleOnSelect
+                          >
+                            <DropdownList>
+                              <DropdownItem
+                                isDisabled={!logs}
+                                to={rawLogsLink}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                icon={<OutlinedWindowRestoreIcon />}
+                                aria-label="View raw logs"
+                                data-testid="raw-logs"
+                              >
+                                View raw logs
+                              </DropdownItem>
+                              <DropdownItem
+                                onClick={onExpandClick}
+                                key="action"
+                                icon={!isFullScreen ? <ExpandIcon /> : <CompressIcon />}
+                              >
+                                {!isFullScreen ? 'Expand' : 'Collapse'}
+                              </DropdownItem>
+                            </DropdownList>
+                          </Dropdown>
+                        </ToolbarItem>
+                      </ToolbarGroup>
+                    )}
                   </ToolbarContent>
                 </Toolbar>
               )
@@ -451,6 +488,18 @@ const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
         </div>
       </StackItem>
     </Stack>
+  );
+};
+
+const LogsTab: React.FC<LogsTabProps> = ({ task, isCached }) => {
+  const { namespace } = usePipelinesAPI();
+  return (
+    <TaskLogs
+      key={JSON.stringify([namespace, task.name, task.status?.podName])}
+      task={task}
+      isCached={isCached}
+      namespace={namespace}
+    />
   );
 };
 

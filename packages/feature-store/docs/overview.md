@@ -40,6 +40,12 @@
 | `@odh-dashboard/plugin-core` | Package | Extension types; nav and route mounting. |
 | Kubernetes | Cluster API | Feature store discovery via `feature-store-ui=enabled`. |
 
+## Deployment Log Diagnostics
+
+The **Deployment progress** page shows Pod logs for both init and regular containers. If only some requests fail during a refresh, successful logs update normally. A failed container may still show its previous snapshot, marked **last available**, as long as the container is still requested and belongs to the same Pod instance. Logs from a replaced Pod are not reused for a new Pod with the same name.
+
+If every request in a refresh fails, the page reports that it could not refresh Pod logs and keeps the last available snapshots visible. If no logs have loaded yet, it reports that Pod logs are unavailable. Use **Retry** to request logs again.
+
 ## Related Code (Outside This Package)
 
 ### Workbench Integration

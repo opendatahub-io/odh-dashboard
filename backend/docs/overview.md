@@ -44,6 +44,10 @@ Both proxy registration paths pass the resulting CA list to undici through `undi
 | Pass-through call                   | Backend → API server using the end-user bearer token; cluster enforces RBAC                                                                   |
 | `createSelfSubjectAccessReview`     | Permission checks: posts SSAR with the user token (see `authUtils`)                                                                           |
 
+## Kubernetes HTTP Text Proxy
+
+For text requests such as Pod logs, `passThroughText` uses the upstream HTTP status to distinguish errors from successful output. It preserves upstream error status codes and structured Kubernetes `Status` bodies. For other error bodies, it returns a generic Kubernetes `Status` with the same HTTP error code and logs only bounded diagnostic categories and response metadata, not the raw body. Successful text passes through unchanged, even when it resembles Kubernetes error JSON.
+
 ## Response security headers and cache policy
 
 Every normal HTTP reply (HTML, JSON APIs, static files, `/_mf/…` Module Federation proxies) gets browser security headers via an `onSend` hook:

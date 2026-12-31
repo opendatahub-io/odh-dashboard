@@ -37,9 +37,11 @@ type SnapshotResult =
       status:
         | PodLogSnapshotStatus.DENIED
         | PodLogSnapshotStatus.UNAVAILABLE
-        | PodLogSnapshotStatus.NOT_STARTED
-        | PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE
         | PodLogSnapshotStatus.FETCH_ERROR;
+    }
+  | {
+      status: PodLogSnapshotStatus.NOT_STARTED | PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE;
+      message: string;
     };
 type PodLogSnapshotState =
   | SnapshotResult
@@ -72,10 +74,10 @@ const classifyFailure = (error: unknown, previous: boolean): SnapshotResult => {
       : undefined;
   if (code === 400 && message) {
     if (previous && /previous terminated container .* not found/i.test(message)) {
-      return { status: PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE };
+      return { status: PodLogSnapshotStatus.PREVIOUS_UNAVAILABLE, message };
     }
     if (/container .* is waiting to start/i.test(message)) {
-      return { status: PodLogSnapshotStatus.NOT_STARTED };
+      return { status: PodLogSnapshotStatus.NOT_STARTED, message };
     }
     if (/container .* is not available/i.test(message)) {
       return { status: PodLogSnapshotStatus.UNAVAILABLE };
