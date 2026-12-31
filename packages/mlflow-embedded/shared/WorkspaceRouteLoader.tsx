@@ -116,9 +116,7 @@ const WorkspaceRouteLoader: React.FC<WorkspaceRouteLoaderProps> = ({
 
     renderStateProps = {
       empty: true,
-      emptyStatePage: (
-        <InvalidProject namespace={namespace} getRedirectPath={getWorkspaceRedirect} />
-      ),
+      emptyStatePage: <InvalidProject namespace={namespace} getRedirectPath={getRedirectPath} />,
     };
   } else {
     if (redirectProjectName) {

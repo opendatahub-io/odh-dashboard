@@ -50,7 +50,7 @@
 | `basename`           | Host path the remote router mounts under (`/ai-hub/skills`).                                          |
 | `onBreadcrumbChange` | Reports the remote's breadcrumb trail: `[]` on the catalog, and the skill's trail on its detail page. |
 
-The remote must resolve both upstream detail routes under the basename: `/:organization/:skillName` (`/ai-hub/skills/@acme/code-review`) and `/:skillKey` (default-organization skills and the older encoded form `%40acme%2Fcode-review`). The host registers one `/ai-hub/skills/*` route for the catalog and both detail shapes, so it needs no `useHostRouteSync`. When a skill URL has no `?workspace=`, or names a project the user can't see, the host only sets `workspace`, so the skill and its other params (such as `version`) are kept. Creating a project from the no-projects state opens the catalog, since a new project has no skills. "Launch MLflow" on this page opens `/mlflow/#/skills`.
+The remote must resolve both upstream detail routes under the basename: `/:organization/:skillName` (`/ai-hub/skills/@acme/code-review`) and `/:skillKey` (default-organization skills and the older encoded form `%40acme%2Fcode-review`). The host registers one `/ai-hub/skills/*` route for the catalog and both detail shapes, so it needs no `useHostRouteSync`. When a skill URL has no `?workspace=`, the host only sets `workspace`, so the skill and its other params (such as `version`) are kept. Creating a project from the no-projects state opens the catalog, since a new project has no skills. "Launch MLflow" on this page opens `/mlflow/#/skills`.
 
 ## Key Concepts
 
