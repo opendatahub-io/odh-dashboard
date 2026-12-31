@@ -1,5 +1,6 @@
 import React from 'react';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import '@testing-library/jest-dom';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { AreaContext } from '@odh-dashboard/plugin-core/areas';
 import { listAllGroups, listAllMaasModels, listSubscriptionsFrom } from '~/app/api/subscriptions';
 import { listAuthPolicies } from '~/app/api/auth-policies';
@@ -29,23 +30,22 @@ const tenant = (name: string, isDefault = false): MaaSTenant => ({
   default: isDefault,
   gateway: { name: `${name}-gateway` },
 });
-const flaggedWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
-  <AreaContext.Provider
-    value={{
-      dscStatus: null,
-      dsciStatus: null,
-      areasStatus: {
-        maasMultiTenancy: {
-          status: true,
-          devFlags: null,
-          featureFlags: null,
-          reliantAreas: null,
-          requiredComponents: null,
-          requiredCapabilities: null,
-        },
-      },
-    }}
-  >
+const flaggedAreaContextValue = {
+  dscStatus: null,
+  dsciStatus: null,
+  areasStatus: {
+    maasMultiTenancy: {
+      status: true,
+      devFlags: null,
+      featureFlags: null,
+      reliantAreas: null,
+      requiredComponents: null,
+      requiredCapabilities: null,
+    },
+  },
+};
+const FlaggedWrapper: React.FC<React.PropsWithChildren> = ({ children }) => (
+  <AreaContext.Provider value={flaggedAreaContextValue}>
     <MaaSGovernanceProvider>{children}</MaaSGovernanceProvider>
   </AreaContext.Provider>
 );
@@ -159,7 +159,7 @@ describe('MaaSGovernanceProvider', () => {
     jest.mocked(listAllMaasModels).mockReturnValue(modelsFetch);
     jest.mocked(listAllGroups).mockReturnValue(groupsFetch);
 
-    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: FlaggedWrapper });
     expect(subscriptionsFetch).not.toHaveBeenCalled();
     expect(policiesFetch).not.toHaveBeenCalled();
     expect(modelsFetch).not.toHaveBeenCalled();
@@ -194,7 +194,7 @@ describe('MaaSGovernanceProvider', () => {
     const subscriptionsFetch = jest.fn().mockResolvedValue([]);
     jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
 
-    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: FlaggedWrapper });
     await waitFor(() => expect(result.current.selectedTenant?.name).toBe('red'));
     await waitFor(() => expect(subscriptionsFetch).toHaveBeenCalled());
     expect(result.current.tenantRequestOptions({}).headers).toEqual({ 'x-maas-tenant': 'red' });
@@ -210,39 +210,26 @@ describe('MaaSGovernanceProvider', () => {
     expect(result.current.selectedTenant?.name).toBe('blue');
   });
 
-  it.each([[], null])(
-    'should handle discovery result %s without a tenant header',
-    async (result) => {
-      jest
-        .mocked(listTenants)
-        .mockReturnValue(
-          result === null
-            ? jest.fn().mockRejectedValue(new Error('unavailable'))
-            : jest.fn().mockResolvedValue(result),
-        );
-      const subscriptionsFetch = jest.fn().mockResolvedValue([]);
-      jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
+  it('should block all Governance children when no tenants are available', async () => {
+    render(
+      <FlaggedWrapper>
+        <div data-testid="governance-child">Create or details page</div>
+      </FlaggedWrapper>,
+    );
 
-      const { result: hook } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
-      await waitFor(() => expect(hook.current.loaded).toBe(true));
-      expect(hook.current.tenants).toEqual([]);
-      if (result === null) {
-        expect(hook.current.tenantsError?.message).toBe('unavailable');
-      } else {
-        expect(hook.current.tenantsError).toBeUndefined();
-      }
-      expect(hook.current.selectedTenant).toBeUndefined();
-      if (result === null) {
-        expect(subscriptionsFetch).toHaveBeenCalled();
-        expect(subscriptionsFetch.mock.calls[0][0].headers).toBeUndefined();
-      } else {
-        expect(subscriptionsFetch).not.toHaveBeenCalled();
-        expect(listAuthPolicies).not.toHaveBeenCalled();
-        expect(listAllMaasModels).not.toHaveBeenCalled();
-        expect(listAllGroups).not.toHaveBeenCalled();
-      }
-    },
-  );
+    expect(await screen.findByTestId('tenant-access-empty-state')).toHaveTextContent(
+      "You don't have access to any MaaS tenant",
+    );
+    expect(screen.getByRole('heading', { level: 1, name: 'MaaS governance' })).toBeInTheDocument();
+    expect(
+      screen.getByText(/Manage subscriptions and authorization policies that control access/),
+    ).toBeInTheDocument();
+    expect(screen.queryByTestId('governance-child')).not.toBeInTheDocument();
+    expect(listSubscriptionsFrom).not.toHaveBeenCalled();
+    expect(listAuthPolicies).not.toHaveBeenCalled();
+    expect(listAllMaasModels).not.toHaveBeenCalled();
+    expect(listAllGroups).not.toHaveBeenCalled();
+  });
 
   it('should wait for a failed tenant request before loading data without a header', async () => {
     let rejectTenants: (error: Error) => void = () => undefined;
@@ -253,7 +240,7 @@ describe('MaaSGovernanceProvider', () => {
     const subscriptionsFetch = jest.fn().mockResolvedValue([]);
     jest.mocked(listSubscriptionsFrom).mockReturnValue(subscriptionsFetch);
 
-    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: flaggedWrapper });
+    const { result } = renderHook(useMaaSGovernanceContext, { wrapper: FlaggedWrapper });
     expect(subscriptionsFetch).not.toHaveBeenCalled();
 
     await act(async () => rejectTenants(new Error('unavailable')));

@@ -30,7 +30,6 @@ export type ApplicationsPageProps = {
   emptyMessage?: string;
   emptyStatePage?: React.ReactNode;
   headerAction?: React.ReactNode;
-  headerTopContent?: React.ReactNode;
   headerActionAlignItems?: FlexProps['alignItems'];
   headerContent?: React.ReactNode;
   provideChildrenPadding?: boolean;
@@ -58,7 +57,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
   emptyMessage,
   emptyStatePage,
   headerAction,
-  headerTopContent,
   headerActionAlignItems,
   headerContent,
   provideChildrenPadding,
@@ -79,7 +77,6 @@ const ApplicationsPage: React.FC<ApplicationsPageProps> = ({
       data-testid="app-page-header"
     >
       <Stack hasGutter>
-        {headerTopContent && <StackItem>{headerTopContent}</StackItem>}
         <StackItem>
           <Flex
             justifyContent={{ default: 'justifyContentSpaceBetween' }}

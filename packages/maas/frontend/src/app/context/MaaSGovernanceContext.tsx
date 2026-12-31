@@ -1,5 +1,6 @@
 import * as React from 'react';
-import { Bullseye, Spinner } from '@patternfly/react-core';
+import { Bullseye, EmptyState, PageSection, Spinner } from '@patternfly/react-core';
+import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import {
   POLL_INTERVAL,
@@ -104,7 +105,6 @@ type MaaSGovernanceDataProviderProps = MaaSGovernanceProviderProps & {
   multiTenancyEnabled: boolean;
   tenants: MaaSTenant[];
   tenantsError: Error | undefined;
-  skipGovernanceRequests: boolean;
   selectedTenant: MaaSTenant | undefined;
   setSelectedTenant: (name: string) => void;
 };
@@ -116,7 +116,6 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
   multiTenancyEnabled,
   tenants,
   tenantsError,
-  skipGovernanceRequests,
   selectedTenant,
   setSelectedTenant,
 }) => {
@@ -135,39 +134,29 @@ const MaaSGovernanceDataProvider: React.FC<MaaSGovernanceDataProviderProps> = ({
     [selectedTenant],
   );
   const subscriptionsCallback = React.useCallback<FetchStateCallbackPromise<MaaSSubscription[]>>(
-    (opts: APIOptions) =>
-      skipGovernanceRequests
-        ? Promise.resolve([])
-        : listSubscriptionsFrom(subscriptionsEndpoint)(tenantRequestOptions(opts)),
-    [subscriptionsEndpoint, tenantRequestOptions, skipGovernanceRequests],
+    (opts: APIOptions) => listSubscriptionsFrom(subscriptionsEndpoint)(tenantRequestOptions(opts)),
+    [subscriptionsEndpoint, tenantRequestOptions],
   );
   const policiesCallback = React.useCallback<FetchStateCallbackPromise<MaaSAuthPolicy[]>>(
     (opts: APIOptions) =>
-      subscriptionsOnly || skipGovernanceRequests
-        ? Promise.resolve([])
-        : listAuthPolicies()(tenantRequestOptions(opts)),
-    [subscriptionsOnly, skipGovernanceRequests, tenantRequestOptions],
+      subscriptionsOnly ? Promise.resolve([]) : listAuthPolicies()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, tenantRequestOptions],
   );
   const modelRefsCallback = React.useCallback<FetchStateCallbackPromise<MaaSModelRefSummary[]>>(
     (opts: APIOptions) =>
-      subscriptionsOnly || skipGovernanceRequests
-        ? Promise.resolve([])
-        : listAllMaasModels()(tenantRequestOptions(opts)),
-    [subscriptionsOnly, skipGovernanceRequests, tenantRequestOptions],
+      subscriptionsOnly ? Promise.resolve([]) : listAllMaasModels()(tenantRequestOptions(opts)),
+    [subscriptionsOnly, tenantRequestOptions],
   );
   const groupsCallback = React.useCallback<FetchStateCallbackPromise<string[]>>(
-    (opts: APIOptions) =>
-      subscriptionsOnly || skipGovernanceRequests ? Promise.resolve([]) : listAllGroups()(opts),
-    [subscriptionsOnly, skipGovernanceRequests],
+    (opts: APIOptions) => (subscriptionsOnly ? Promise.resolve([]) : listAllGroups()(opts)),
+    [subscriptionsOnly],
   );
 
   // Skipped fetches resolve immediately, so there is nothing to poll for.
-  const skippedRefreshRate = subscriptionsOnly || skipGovernanceRequests ? 0 : POLL_INTERVAL;
+  const skippedRefreshRate = subscriptionsOnly ? 0 : POLL_INTERVAL;
 
   const [subscriptions, subscriptionsLoaded, subscriptionsError, refreshSubscriptions] =
-    useFetchState(subscriptionsCallback, [], {
-      refreshRate: skipGovernanceRequests ? 0 : POLL_INTERVAL,
-    });
+    useFetchState(subscriptionsCallback, [], { refreshRate: POLL_INTERVAL });
   const [policies, policiesLoaded, policiesError, refreshPolicies] = useFetchState(
     policiesCallback,
     [],
@@ -310,6 +299,28 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
     );
   }
 
+  if (enabled && !tenantsError && availableTenants.length === 0) {
+    return (
+      <ApplicationsPage
+        title="MaaS governance"
+        description="Manage subscriptions and authorization policies that control access to models through the Models-as-a-Service (MaaS) gateway."
+        loaded
+        empty
+        emptyStatePage={
+          <PageSection isFilled>
+            <Bullseye>
+              <EmptyState
+                titleText="You don't have access to any MaaS tenant"
+                headingLevel="h2"
+                data-testid="tenant-access-empty-state"
+              />
+            </Bullseye>
+          </PageSection>
+        }
+      />
+    );
+  }
+
   return (
     <MaaSGovernanceDataProvider
       key={selectedTenant?.name ?? ''}
@@ -317,7 +328,6 @@ export const MaaSGovernanceProvider: React.FC<MaaSGovernanceProviderProps> = (pr
       multiTenancyEnabled={multiTenancyEnabled}
       tenants={availableTenants}
       tenantsError={enabled ? tenantsError : undefined}
-      skipGovernanceRequests={enabled && !tenantsError && availableTenants.length === 0}
       selectedTenant={selectedTenant}
       setSelectedTenant={setSelectedTenant}
     />

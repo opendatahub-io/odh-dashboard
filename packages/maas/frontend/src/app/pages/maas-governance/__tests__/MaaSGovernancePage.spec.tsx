@@ -49,7 +49,7 @@ jest.mock('@odh-dashboard/ui-core', () => {
     props: React.PropsWithChildren<{
       title: string;
       description: React.ReactNode;
-      headerTopContent?: React.ReactNode;
+      headerContent?: React.ReactNode;
       empty?: boolean;
       emptyStatePage?: React.ReactNode;
     }>,
@@ -57,9 +57,7 @@ jest.mock('@odh-dashboard/ui-core', () => {
     <div>
       <h1 data-testid="app-page-title">{props.title}</h1>
       <p data-testid="app-page-description">{props.description}</p>
-      {props.headerTopContent && (
-        <div data-testid="mock-header-top-content">{props.headerTopContent}</div>
-      )}
+      {props.headerContent && <div data-testid="mock-header-content">{props.headerContent}</div>}
       {props.empty ? props.emptyStatePage : props.children}
     </div>
   );
@@ -114,7 +112,7 @@ describe('MaaSGovernancePage', () => {
   it('should hide the tenant control with the flag off', () => {
     render(<MaaSGovernancePage />);
     expect(screen.queryByTestId('switch-tenant-button')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('mock-header-top-content')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('mock-header-content')).not.toBeInTheDocument();
   });
 
   it('should show the Governance switch action for returned tenants when the flag is on', () => {
@@ -122,17 +120,11 @@ describe('MaaSGovernancePage', () => {
     render(<MaaSGovernancePage />);
     expect(screen.getByTestId('active-maas-tenant')).toHaveTextContent('T1');
     expect(screen.getByTestId('switch-tenant-button')).toBeInTheDocument();
-  });
-
-  it('should replace Governance tabs when the visible tenant list is empty', () => {
-    mockMultiTenancyEnabled = true;
-    mockTenants = [];
-    render(<MaaSGovernancePage />);
-    expect(screen.getByTestId('tenant-access-empty-state')).toHaveTextContent(
-      "You don't have access to any MaaS tenant",
-    );
-    expect(screen.queryByTestId('overview-tab')).not.toBeInTheDocument();
-    expect(screen.queryByTestId('mock-header-top-content')).not.toBeInTheDocument();
+    expect(
+      screen
+        .getByTestId('app-page-title')
+        .compareDocumentPosition(screen.getByTestId('mock-header-content')),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
   it('should retain the Governance page when tenant discovery fails', () => {

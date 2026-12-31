@@ -1,6 +1,6 @@
 import React from 'react';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
-import { EmptyState, Tab, Tabs, TabTitleText } from '@patternfly/react-core';
+import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { useNavigate, useParams } from 'react-router-dom';
 import { URL_PREFIX } from '~/app/utilities/const';
 import { useMaaSGovernanceContext } from '~/app/context/MaaSGovernanceContext';
@@ -26,12 +26,6 @@ const MaaSGovernancePage: React.FC = () => {
     selectedTenant,
     setSelectedTenant,
   } = useMaaSGovernanceContext();
-  // TODO(RHAI-156182): Distinguish no visible tenants from visible tenants with no admin access
-  // once Governance has both lists; the latter shows "You are not an admin of any MaaS tenant".
-  const noVisibleTenant = multiTenancyEnabled && !tenantsError && tenants.length === 0;
-  const tenantAccessMessage = noVisibleTenant
-    ? "You don't have access to any MaaS tenant"
-    : undefined;
   const showTenantControl = multiTenancyEnabled && !tenantsError && selectedTenant !== undefined;
 
   const { tab } = useParams<{ tab: string }>();
@@ -50,10 +44,10 @@ const MaaSGovernancePage: React.FC = () => {
     <ApplicationsPage
       title="MaaS governance"
       description="Manage subscriptions and authorization policies that control access to models through the Models-as-a-Service (MaaS) gateway."
-      loaded={!!tenantAccessMessage || overviewLoaded || !!overviewError}
-      empty={!!tenantAccessMessage || isEmpty}
+      loaded={overviewLoaded || !!overviewError}
+      empty={isEmpty}
       loadError={overviewError}
-      headerTopContent={
+      headerContent={
         showTenantControl ? (
           <GovernanceTenantControl
             enabled={multiTenancyEnabled}
@@ -65,23 +59,15 @@ const MaaSGovernancePage: React.FC = () => {
         ) : undefined
       }
       emptyStatePage={
-        tenantAccessMessage ? (
-          <EmptyState
-            titleText={tenantAccessMessage}
-            headingLevel="h2"
-            data-testid="tenant-access-empty-state"
-          />
-        ) : (
-          <EmptyStatePage
-            returnTo={`${URL_PREFIX}/maas-governance`}
-            testId="empty-overview-page"
-            title="Configure MaaS governance"
-            bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
-            showSubsButton
-            showPoliciesButton
-            cubeIcon
-          />
-        )
+        <EmptyStatePage
+          returnTo={`${URL_PREFIX}/maas-governance`}
+          testId="empty-overview-page"
+          title="Configure MaaS governance"
+          bodyText="No subscriptions or authorization policies exist. Create subscriptions to define token limits and authorization policies to control model access."
+          showSubsButton
+          showPoliciesButton
+          cubeIcon
+        />
       }
     >
       <Tabs

@@ -4,21 +4,6 @@ import { render, screen } from '@testing-library/react';
 import ApplicationsPage from '../ApplicationsPage';
 
 describe('ApplicationsPage', () => {
-  it('renders optional header content above the title', () => {
-    render(
-      <ApplicationsPage
-        title="MaaS governance"
-        headerTopContent={<button type="button">Tenant: Default</button>}
-        loaded
-        empty={false}
-      />,
-    );
-
-    const tenantButton = screen.getByRole('button', { name: 'Tenant: Default' });
-    const title = screen.getByRole('heading', { name: 'MaaS governance' });
-    expect(tenantButton.compareDocumentPosition(title)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  });
-
   it('renders loaded content in a labelled scroll region with a sibling footer', () => {
     render(
       <ApplicationsPage
