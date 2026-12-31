@@ -28,10 +28,19 @@ export interface FeatureStoreCRD {
             };
           };
         };
+        remote?: {
+          hostname?: string;
+          feastRef?: {
+            name: string;
+            namespace?: string;
+          };
+        };
       };
     };
   };
   status?: {
+    phase?: string;
+    clientConfigMap?: string;
     conditions?: Array<{
       type: string;
       status: string;
@@ -413,6 +422,20 @@ export async function listFeastFeatureStoreCRDs(
   });
 }
 
+export async function listAllFeastFeatureStoreCRDs(
+  fastify: KubeFastifyInstance,
+  namespace: string,
+  kubeHeaders: Record<string, string>,
+): Promise<FeatureStoreCRD[]> {
+  return listCustomObjects<FeatureStoreCRD>(fastify, kubeHeaders, {
+    group: 'feast.dev',
+    version: 'v1',
+    plural: 'featurestores',
+    namespace,
+    errorContext: `Failed to list all FeatureStore CRDs in ${namespace}`,
+  });
+}
+
 /**
  * Fetches a single FeatureStore CRD by name.
  * Accepts the full kubeHeaders so impersonation headers are forwarded.
@@ -457,6 +480,43 @@ export async function getFeastFeatureStoreCRD(
  */
 export function isRegistryReady(crd: FeatureStoreCRD): boolean {
   return !!crd.status?.conditions?.find((c) => c.type === 'Registry' && c.status === 'True');
+}
+
+function isClientReady(crd: FeatureStoreCRD): boolean {
+  return (
+    crd.status?.phase === 'Ready' &&
+    !!crd.status.clientConfigMap &&
+    !!crd.status.conditions?.find((c) => c.type === 'Client' && c.status === 'True')
+  );
+}
+
+export function getWorkbenchRegistryCRD(
+  crd: FeatureStoreCRD,
+  userCRDs: FeatureStoreCRD[],
+): FeatureStoreCRD | null {
+  const remote = crd.spec?.services?.registry?.remote;
+
+  if (!remote) {
+    return crd.metadata.labels?.['feature-store-ui'] === 'enabled' && isRegistryReady(crd)
+      ? crd
+      : null;
+  }
+
+  const { feastRef } = remote;
+  if (!feastRef || !isClientReady(crd)) {
+    return null;
+  }
+
+  const refNamespace = feastRef.namespace || crd.metadata.namespace;
+  const registryCRD = userCRDs.find(
+    ({ metadata }) => metadata.name === feastRef.name && metadata.namespace === refNamespace,
+  );
+
+  return registryCRD &&
+    !registryCRD.spec?.services?.registry?.remote &&
+    isRegistryReady(registryCRD)
+    ? registryCRD
+    : null;
 }
 
 /**

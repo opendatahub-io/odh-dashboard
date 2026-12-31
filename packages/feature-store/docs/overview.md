@@ -68,11 +68,12 @@ Located in [`backend/src/routes/api/featurestores/`](../../../backend/src/routes
 | `GET /api/featurestores/projects-with-workbenches` | `connectedWorkbenches.ts` | Merged view of accessible Feast projects, user permissions, and connected workbenches |
 
 **Discovery flow:**
-1. Reads `feast-configs-registry` ConfigMap from the dashboard namespace
-2. Parses JSON to get `{ namespace -> [configmap-names] }` mapping
-3. Fetches each named ConfigMap, parses the `feature_store.yaml` key to extract `registryUrl` and `projectName`
-4. Lists `feast.dev/v1 FeatureStore` CRDs filtered by label `feature-store-ui=enabled`
-5. Cross-references CRDs with configs and returns available Feature Stores
+1. Lists the projects labelled `opendatahub.io/feast=true` with the user's token
+2. Lists `feast.dev/v1 FeatureStore` CRDs in each project with the user's token, filtered by label `feature-store-ui=enabled`
+3. Keeps the CRDs whose `Registry` condition is `True` and derives the registry REST service from the CRD name
+4. Queries each registry with the user's token and returns the Feature Stores the user can access
+
+`workbench-integration` lists all `FeatureStore` CRDs in step 2, not only labelled ones, so it also returns Ready stores that share another store's registry through `spec.services.registry.remote.feastRef`. Access is checked against the registry of the referenced store. A shared store is skipped, with a debug log, when it is not Ready or when the referenced store is not Ready or not visible to the user.
 
 **Proxy flow:**
 1. Receives a request like `GET /api/featurestores/feast-ns/my-project/api/v1/entities`

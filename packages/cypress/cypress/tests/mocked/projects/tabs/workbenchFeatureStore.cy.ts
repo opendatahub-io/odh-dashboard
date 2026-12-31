@@ -10,6 +10,7 @@ import {
   initFeatureStoreSpawnerIntercepts,
   mockEmptyWorkbenchIntegrationResponse,
   mockNotebookWithFeastConfig,
+  mockSharedRegistryWorkbenchIntegrationResponse,
   mockWorkbenchIntegrationForProjects,
   mockWorkbenchIntegrationResponse,
 } from '../../../../utils/featureStoreSpawnerMocks';
@@ -229,6 +230,43 @@ describe('Workbench page — Feature Store', () => {
         createSpawnerPage.shouldHaveFeatureStoreSelected(
           FEATURE_STORE_SPAWNER_PROJECTS.banking.projectName,
         );
+      });
+
+      it('should connect a feature store that shares the registry of another store', () => {
+        initIntercepts({ isEmpty: true });
+        initFeatureStoreSpawnerIntercepts({
+          workbenchIntegration: mockSharedRegistryWorkbenchIntegrationResponse,
+        });
+
+        visitCreateSpawner();
+        createSpawnerPage.k8sNameDescription.findDisplayNameInput().fill('test-project');
+        createSpawnerPage.findNotebookImage('test-9').click();
+        createSpawnerPage.openSelectFeatureStoresModal();
+        createSpawnerPage.shouldHaveFeatureStoreOptionsInModal([
+          FEATURE_STORE_SPAWNER_PROJECTS.banking,
+          FEATURE_STORE_SPAWNER_PROJECTS.lifeInsuranceRag,
+        ]);
+        createSpawnerPage.toggleFeatureStoreInModal(
+          FEATURE_STORE_SPAWNER_PROJECTS.lifeInsuranceRag.namespace,
+          FEATURE_STORE_SPAWNER_PROJECTS.lifeInsuranceRag.projectName,
+        );
+        createSpawnerPage.connectFeatureStoresInModal();
+        createSpawnerPage.shouldHaveFeatureStoreSelected(
+          FEATURE_STORE_SPAWNER_PROJECTS.lifeInsuranceRag.projectName,
+        );
+
+        createSpawnerPage.findSubmitButton().click();
+        cy.wait('@createWorkbench').then((interception) => {
+          expect(interception.request.body).to.containSubset({
+            metadata: {
+              annotations: {
+                'opendatahub.io/feast-config':
+                  FEATURE_STORE_SPAWNER_PROJECTS.lifeInsuranceRag.projectName,
+              },
+              labels: { 'opendatahub.io/feast-integration': 'true' },
+            },
+          });
+        });
       });
 
       it('should render the selected store as a link and show the code block', () => {

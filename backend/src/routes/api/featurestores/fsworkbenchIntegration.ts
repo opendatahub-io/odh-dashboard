@@ -4,11 +4,11 @@ import { getAccessToken, getDirectCallOptions } from '../../../utils/directCallU
 import { secureRoute } from '../../../utils/route-security';
 import {
   listFeastNamespaces,
-  listFeastFeatureStoreCRDs,
+  listAllFeastFeatureStoreCRDs,
   constructRegistryProxyUrl,
   makeAuthenticatedHttpRequest,
   handleError,
-  isRegistryReady,
+  getWorkbenchRegistryCRD,
   getServiceFromCRD,
   fetchPermissionLevel,
   type FeatureStoreCRD,
@@ -31,11 +31,12 @@ interface WorkbenchResponse {
 
 async function hasAccessToProject(
   fastify: KubeFastifyInstance,
-  crd: FeatureStoreCRD,
+  registryCRD: FeatureStoreCRD,
+  projectName: string,
   token: string,
 ): Promise<boolean> {
   try {
-    const { serviceName, namespace, protocol, port } = getServiceFromCRD(crd);
+    const { serviceName, namespace, protocol, port } = getServiceFromCRD(registryCRD);
     const registryUrl = constructRegistryProxyUrl(
       serviceName,
       namespace,
@@ -53,14 +54,13 @@ async function hasAccessToProject(
     if (statusCode < 200 || statusCode >= 300) {
       throw new Error(`Registry returned ${statusCode}`);
     }
-    const projectName = crd.spec?.feastProject ?? crd.metadata.name;
     const projects = data.projects || [];
     return projects.some((p) => (p.spec?.name || p.name) === projectName);
   } catch (error) {
     fastify.log.info(
-      `Access check for ${crd.metadata.namespace}/${crd.metadata.name}: DENIED ${
-        error instanceof Error ? error.message : String(error)
-      }`,
+      `Access check for ${projectName} in ${registryCRD.metadata.namespace}/${
+        registryCRD.metadata.name
+      }: DENIED ${error instanceof Error ? error.message : String(error)}`,
     );
     return false;
   }
@@ -87,24 +87,39 @@ export default async (fastify: KubeFastifyInstance): Promise<void> => {
           return reply.send({ namespaces: [] });
         }
 
-        // Collect all enabled FeatureStore CRDs across user-accessible namespaces
+        // Collect all FeatureStore CRDs across user-accessible namespaces
         const crdsByNamespace = await Promise.all(
           namespaces.map(async (ns) => ({
             ns,
-            crds: await listFeastFeatureStoreCRDs(fastify, ns, kubeHeaders),
+            crds: await listAllFeastFeatureStoreCRDs(fastify, ns, kubeHeaders),
           })),
         );
 
+        const userCRDs = crdsByNamespace.flatMap(({ crds }) => crds);
+
         const namespaceResults = await Promise.all(
           crdsByNamespace.map(async ({ ns, crds }) => {
-            const availableFeatureStores = crds.filter(isRegistryReady);
+            const availableFeatureStores = crds.flatMap((crd) => {
+              const registryCRD = getWorkbenchRegistryCRD(crd, userCRDs);
+              if (!registryCRD && crd.spec?.services?.registry?.remote) {
+                fastify.log.debug(
+                  `Skipping ${crd.metadata.namespace}/${crd.metadata.name} - client or shared registry not ready or not visible to the user`,
+                );
+              }
+              return registryCRD ? [{ crd, registryCRD }] : [];
+            });
 
             const configResults = await Promise.all(
-              availableFeatureStores.map(async (crd) => {
+              availableFeatureStores.map(async ({ crd, registryCRD }) => {
                 const projectName = crd.spec?.feastProject ?? crd.metadata.name;
-                const hasAccess = await hasAccessToProject(fastify, crd, token);
+                const hasAccess = await hasAccessToProject(
+                  fastify,
+                  registryCRD,
+                  projectName,
+                  token,
+                );
                 const permissionLevel = hasAccess
-                  ? await fetchPermissionLevel(fastify, crd, projectName, token)
+                  ? await fetchPermissionLevel(fastify, registryCRD, projectName, token)
                   : [];
                 return {
                   configName: crd.metadata.name,

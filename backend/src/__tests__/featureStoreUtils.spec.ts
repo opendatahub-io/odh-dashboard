@@ -32,6 +32,8 @@ import {
   listUserOpenShiftProjects,
   listFeastIntegrationNotebooks,
   listFeastFeatureStoreCRDs,
+  listAllFeastFeatureStoreCRDs,
+  getWorkbenchRegistryCRD,
   getFeastFeatureStoreCRD,
   fetchFeastProjectsFromRegistry,
   getFeastProjectRegistryInfo,
@@ -828,6 +830,168 @@ describe('featureStoreUtils', () => {
       expect(mockFastify.log.error).toHaveBeenCalledWith(
         expect.stringContaining(`Failed to list FeatureStore CRDs in ${NAMESPACE.VIEWER}`),
       );
+    });
+  });
+
+  describe('listAllFeastFeatureStoreCRDs', () => {
+    let mockFastify: ReturnType<typeof createMockKubeFastify>;
+    let mockApi: ReturnType<typeof createMockApi>;
+    let loadFromClusterAndUser: jest.Mock;
+
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockApi = createMockApi();
+      ({ loadFromClusterAndUser } = spyKubeConfigForMockApi(() => mockApi));
+      mockFastify = createMockKubeFastify(mockApi);
+    });
+
+    it('should list FeatureStore CRDs with the user token and no label selector', async () => {
+      const crd = createFeatureStoreCRD();
+      mockApi.listNamespacedCustomObject.mockResolvedValue({ body: { items: [crd] } });
+
+      const result = await listAllFeastFeatureStoreCRDs(
+        mockFastify,
+        NAMESPACE.VIEWER,
+        KUBE_HEADERS,
+      );
+
+      expect(result).toEqual([crd]);
+      const args = mockApi.listNamespacedCustomObject.mock.calls[0];
+      expect(args.slice(0, 4)).toEqual(['feast.dev', 'v1', NAMESPACE.VIEWER, 'featurestores']);
+      expect(args[8]).toBeUndefined();
+      expect(loadFromClusterAndUser).toHaveBeenCalledWith(
+        { name: 'test-cluster', server: 'https://test' },
+        { name: 'current-user', token: 'test-token' },
+      );
+    });
+
+    it('should return empty array on 403 without throwing', async () => {
+      mockApi.listNamespacedCustomObject.mockRejectedValue({ statusCode: 403 });
+
+      expect(
+        await listAllFeastFeatureStoreCRDs(mockFastify, NAMESPACE.VIEWER, KUBE_HEADERS),
+      ).toEqual([]);
+      expect(mockFastify.log.error).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('getWorkbenchRegistryCRD', () => {
+    type Remote = NonNullable<
+      NonNullable<NonNullable<FeatureStoreCRD['spec']>['services']>['registry']
+    >['remote'];
+
+    const condition = (type: string, status = 'True') => ({
+      type,
+      status,
+      lastTransitionTime: '2026-01-01T00:00:00Z',
+    });
+
+    const createPrimary = (overrides: Partial<FeatureStoreCRD> = {}): FeatureStoreCRD =>
+      createFeatureStoreCRD({
+        metadata: {
+          name: PROJECT.BANKING,
+          namespace: NAMESPACE.VIEWER,
+          labels: { 'feature-store-ui': 'enabled' },
+        },
+        status: { phase: 'Ready', conditions: [condition('Registry')] },
+        ...overrides,
+      });
+
+    const createConsumer = (
+      remote: Remote,
+      status: FeatureStoreCRD['status'] = {},
+    ): FeatureStoreCRD =>
+      createFeatureStoreCRD({
+        metadata: { name: PROJECT.RETAIL, namespace: NAMESPACE.VIEWER },
+        spec: { feastProject: PROJECT.RETAIL, services: { registry: { remote } } },
+        status: {
+          phase: 'Ready',
+          clientConfigMap: 'feast-retail-client',
+          conditions: [condition('Client'), condition('FeatureStore')],
+          ...status,
+        },
+      });
+
+    it('should return the store itself when it is labelled and its registry is ready', () => {
+      const primary = createPrimary();
+      expect(getWorkbenchRegistryCRD(primary, [primary])).toBe(primary);
+    });
+
+    it('should return null for a local store without the label', () => {
+      const local = createPrimary({
+        metadata: { name: PROJECT.BANKING, namespace: NAMESPACE.VIEWER },
+      });
+      expect(getWorkbenchRegistryCRD(local, [local])).toBeNull();
+    });
+
+    it('should return null for a labelled local store when its registry is not ready', () => {
+      const primary = createPrimary({ status: { conditions: [condition('Registry', 'False')] } });
+      expect(getWorkbenchRegistryCRD(primary, [primary])).toBeNull();
+    });
+
+    it('should default the feastRef namespace to the namespace of the consumer', () => {
+      const other = createPrimary({
+        metadata: { name: PROJECT.BANKING, namespace: NAMESPACE.TEST_NS },
+      });
+      const primary = createPrimary();
+      const consumer = createConsumer({ feastRef: { name: PROJECT.BANKING } });
+      expect(getWorkbenchRegistryCRD(consumer, [other, consumer, primary])).toBe(primary);
+    });
+
+    it('should resolve a feastRef in another namespace', () => {
+      const other = createPrimary({
+        metadata: { name: PROJECT.BANKING, namespace: NAMESPACE.TEST_NS },
+      });
+      const consumer = createConsumer({
+        feastRef: { name: PROJECT.BANKING, namespace: NAMESPACE.TEST_NS },
+      });
+      expect(getWorkbenchRegistryCRD(consumer, [createPrimary(), consumer, other])).toBe(other);
+    });
+
+    it('should return null when the referenced store is missing or not visible to the user', () => {
+      const consumer = createConsumer({
+        feastRef: { name: PROJECT.BANKING, namespace: NAMESPACE.TEST_NS },
+      });
+      expect(getWorkbenchRegistryCRD(consumer, [consumer, createPrimary()])).toBeNull();
+    });
+
+    it('should return null when the registry of the referenced store is not ready', () => {
+      const primary = createPrimary({ status: { conditions: [condition('Registry', 'False')] } });
+      const consumer = createConsumer({ feastRef: { name: PROJECT.BANKING } });
+      expect(getWorkbenchRegistryCRD(consumer, [consumer, primary])).toBeNull();
+    });
+
+    it('should return null when the feastRef points to the store itself', () => {
+      const consumer = createConsumer(
+        { feastRef: { name: PROJECT.RETAIL } },
+        { conditions: [condition('Client'), condition('Registry')] },
+      );
+      expect(getWorkbenchRegistryCRD(consumer, [consumer])).toBeNull();
+    });
+
+    it('should return null when the referenced store also uses a remote registry', () => {
+      const chained = createPrimary({
+        spec: { services: { registry: { remote: { feastRef: { name: PROJECT.TEST } } } } },
+      });
+      const consumer = createConsumer({ feastRef: { name: PROJECT.BANKING } });
+      expect(getWorkbenchRegistryCRD(consumer, [consumer, chained])).toBeNull();
+    });
+
+    it('should return null for a remote registry configured by hostname', () => {
+      const primary = createPrimary();
+      const consumer = createConsumer({ hostname: 'evil.example.com:443' });
+      expect(getWorkbenchRegistryCRD(consumer, [consumer, primary])).toBeNull();
+    });
+
+    it.each([
+      ['the Client condition is False', { conditions: [condition('Client', 'False')] }],
+      ['the Client condition is missing', { conditions: [] }],
+      ['the client ConfigMap is not published', { clientConfigMap: undefined }],
+      ['the phase is not Ready', { phase: 'Pending' }],
+    ])('should return null for a consumer when %s', (_reason, status) => {
+      const primary = createPrimary();
+      const consumer = createConsumer({ feastRef: { name: PROJECT.BANKING } }, status);
+      expect(getWorkbenchRegistryCRD(consumer, [consumer, primary])).toBeNull();
     });
   });
 

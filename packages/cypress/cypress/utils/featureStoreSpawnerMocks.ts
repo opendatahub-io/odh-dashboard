@@ -10,6 +10,7 @@ export const FEATURE_STORE_BANKING_NAMESPACE = 'test-feast-banking';
 export const FEATURE_STORE_PROJECT_CREDIT_SCORING = 'credit_scoring_local';
 export const FEATURE_STORE_PROJECT_BANKING = 'banking';
 export const FEATURE_STORE_PROJECT_FRAUD_DETECT = 'fraud_detect';
+export const FEATURE_STORE_PROJECT_LIFE_INSURANCE_RAG = 'life_insurance_rag';
 
 export type FeatureStoreProjectSelection = {
   projectName: string;
@@ -27,6 +28,10 @@ export const FEATURE_STORE_SPAWNER_PROJECTS = {
   },
   fraudDetect: {
     projectName: FEATURE_STORE_PROJECT_FRAUD_DETECT,
+    namespace: FEATURE_STORE_BANKING_NAMESPACE,
+  },
+  lifeInsuranceRag: {
+    projectName: FEATURE_STORE_PROJECT_LIFE_INSURANCE_RAG,
     namespace: FEATURE_STORE_BANKING_NAMESPACE,
   },
 } as const satisfies Record<string, FeatureStoreProjectSelection>;
@@ -63,6 +68,29 @@ export const mockWorkbenchIntegrationResponse = {
     },
   ],
 };
+
+export const mockSharedRegistryWorkbenchIntegrationResponse: typeof mockWorkbenchIntegrationResponse =
+  {
+    namespaces: [
+      {
+        namespace: FEATURE_STORE_BANKING_NAMESPACE,
+        clientConfigs: [
+          {
+            configName: 'banking',
+            projectName: FEATURE_STORE_PROJECT_BANKING,
+            hasAccessToFeatureStore: true,
+            permissionLevel: ['Read'],
+          },
+          {
+            configName: 'life-insurance-rag',
+            projectName: FEATURE_STORE_PROJECT_LIFE_INSURANCE_RAG,
+            hasAccessToFeatureStore: true,
+            permissionLevel: ['Read'],
+          },
+        ],
+      },
+    ],
+  };
 
 export const mockEmptyWorkbenchIntegrationResponse = {
   namespaces: [],
