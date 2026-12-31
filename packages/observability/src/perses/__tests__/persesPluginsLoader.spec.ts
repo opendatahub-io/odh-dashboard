@@ -6,6 +6,9 @@ import {
   resetBundledOverridesForTests,
   type BundledPluginModule,
 } from '../persesPluginsLoader';
+import * as RestStatModule from '../rest-stat';
+import { REST_STAT_PLUGIN_MODULE_NAME } from '../rest-stat/constants';
+import { getPluginModule as getRestStatPluginModule } from '../rest-stat/getPluginModule';
 
 jest.mock('../perses-client', () => ({
   PERSES_PROXY_BASE_PATH: '/perses/api',
@@ -198,6 +201,137 @@ describe('createPluginLoader', () => {
       window.PERSES_PLUGIN_ASSETS_PATH = originalAssetsPath;
       window.PERSES_APP_CONFIG = originalAppConfig;
     }
+  });
+});
+
+describe('bundled RestStatQuery module', () => {
+  let pluginLoader: PluginLoader;
+  let remoteLoader: MockRemoteLoader;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetBundledOverridesForTests(
+      new Map([[REST_STAT_PLUGIN_MODULE_NAME, () => Promise.resolve(RestStatModule)]]),
+    );
+    pluginLoader = createPluginLoader();
+    remoteLoader = jest.mocked(remotePluginLoader).mock.results[0].value as MockRemoteLoader;
+  });
+
+  it('should append the local module to the installed plugins', async () => {
+    remoteLoader.getInstalledPlugins.mockResolvedValue([]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toContainEqual(getRestStatPluginModule());
+  });
+
+  it('should not duplicate the local module when the server already reports it', async () => {
+    const localModule = getRestStatPluginModule();
+    remoteLoader.getInstalledPlugins.mockResolvedValue([localModule]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([localModule]);
+  });
+
+  it('should not load the local implementation during discovery', async () => {
+    const loader = jest.fn().mockResolvedValue(RestStatModule);
+    resetBundledOverridesForTests(new Map([[REST_STAT_PLUGIN_MODULE_NAME, loader]]));
+    remoteLoader.getInstalledPlugins.mockResolvedValue([]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toContainEqual(getRestStatPluginModule());
+    expect(loader).not.toHaveBeenCalled();
+  });
+
+  it('should not duplicate a server plugin with a different module name', async () => {
+    const serverRestStat: PluginModuleResource = {
+      kind: 'PluginModule',
+      metadata: {
+        name: 'server-rest-stat',
+        version: '1.0.0',
+        registry: 'perses.dev',
+      },
+      spec: {
+        plugins: [
+          {
+            kind: 'TimeSeriesQuery',
+            spec: {
+              name: 'RestStatQuery',
+              display: { name: 'RestStatQuery' },
+            },
+          },
+        ],
+      },
+    };
+    remoteLoader.getInstalledPlugins.mockResolvedValue([serverRestStat]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([serverRestStat]);
+  });
+
+  it('should keep server RestStat metadata when the bundled import fails', async () => {
+    resetBundledOverridesForTests(
+      new Map([
+        [
+          REST_STAT_PLUGIN_MODULE_NAME,
+          jest.fn().mockRejectedValue(new Error('RestStatQuery chunk failed')),
+        ],
+      ]),
+    );
+    const serverRestStat = getRestStatPluginModule();
+    const remoteOther = createRemoteResource('TimeSeriesChart');
+    remoteLoader.getInstalledPlugins.mockResolvedValue([serverRestStat, remoteOther]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([serverRestStat, remoteOther]);
+    await expect(pluginLoader.importPluginModule(serverRestStat)).rejects.toThrow(
+      'RestStatQuery chunk failed',
+    );
+  });
+
+  it('should import the local module exports', async () => {
+    const resource = getRestStatPluginModule();
+
+    // eslint-disable-next-line @typescript-eslint/consistent-type-assertions
+    const imported = (await pluginLoader.importPluginModule(resource)) as Record<string, unknown>;
+    const compoundKey = getPluginModuleCompoundKey({
+      kind: 'TimeSeriesQuery',
+      name: 'RestStatQuery',
+      registry: resource.metadata.registry,
+      version: resource.metadata.version,
+    });
+
+    expect(imported.RestStatQuery).toBeDefined();
+    expect(imported[compoundKey]).toBe(imported.RestStatQuery);
+    expect(remoteLoader.importPluginModule).not.toHaveBeenCalled();
+  });
+
+  it('should keep remote plugins discoverable when the local module fails to load', async () => {
+    resetBundledOverridesForTests(
+      new Map([
+        [
+          REST_STAT_PLUGIN_MODULE_NAME,
+          jest.fn().mockRejectedValue(new Error('RestStatQuery chunk failed')),
+        ],
+      ]),
+    );
+    const remoteOther = createRemoteResource('TimeSeriesChart');
+    remoteLoader.getInstalledPlugins.mockResolvedValue([remoteOther]);
+
+    const installed = await pluginLoader.getInstalledPlugins();
+
+    expect(installed).toEqual([remoteOther, getRestStatPluginModule()]);
+    await expect(pluginLoader.importPluginModule(getRestStatPluginModule())).rejects.toThrow(
+      'RestStatQuery chunk failed',
+    );
+  });
+
+  it('should use the local module name as the bundled loader key', () => {
+    expect(REST_STAT_PLUGIN_MODULE_NAME).toBe('@odh-dashboard/observability-rest-stat');
   });
 });
 

@@ -2,6 +2,8 @@ import type { PluginLoader, PluginModuleResource } from '@perses-dev/plugin-syst
 import { getPluginModuleCompoundKey, remotePluginLoader } from '@perses-dev/plugin-system';
 
 import { PERSES_PROXY_BASE_PATH } from './perses-client';
+import { REST_STAT_PLUGIN_MODULE_NAME } from './rest-stat/constants';
+import { getPluginModule as getRestStatPluginModule } from './rest-stat/getPluginModule';
 
 declare global {
   interface Window {
@@ -43,7 +45,17 @@ const createDefaultBundledOverrideLoaders = (): Map<string, () => Promise<Bundle
     ['Loki', () => import('@perses-dev/loki-plugin')],
     ['Table', () => import('@perses-dev/table-plugin')],
     ['StatChart', () => import('@perses-dev/stat-chart-plugin')],
+    [REST_STAT_PLUGIN_MODULE_NAME, () => import('./rest-stat')],
   ]);
+
+// Bundled plugin modules that the Perses server does not report as installed.
+// Metadata is static so discovery does not load the plugin implementation.
+const additionalBundledPluginModules = [
+  { name: REST_STAT_PLUGIN_MODULE_NAME, getPluginModule: getRestStatPluginModule },
+];
+
+const getPluginIdentities = (resource: PluginModuleResource): string[] =>
+  resource.spec.plugins.map(({ kind, spec }) => `${kind}:${spec.name}`);
 
 /**
  * Locally bundled plugins that replace the matching remote module.
@@ -115,17 +127,38 @@ export const createPluginLoader = (basePath: string = PERSES_PROXY_BASE_PATH): P
   return {
     getInstalledPlugins: async () => {
       const remotePlugins = await remoteLoader.getInstalledPlugins();
-      return Promise.all(
+      const installedPlugins = await Promise.all(
         remotePlugins.map(async (resource) => {
-          const override = await loadBundledOverride(resource.metadata.name);
-          return override ? override.getPluginModule() : resource;
+          try {
+            const override = await loadBundledOverride(resource.metadata.name);
+            return override ? override.getPluginModule() : resource;
+          } catch {
+            // Keep the server-provided resource discoverable. The import path
+            // will retry the bundled override and surface the failure if used.
+            return resource;
+          }
         }),
       );
+      const installedNames = new Set(installedPlugins.map((resource) => resource.metadata.name));
+      const installedIdentities = new Set(installedPlugins.flatMap(getPluginIdentities));
+      const localPlugins = additionalBundledPluginModules
+        .filter(({ name }) => bundledOverrideLoaders.has(name))
+        .map(({ getPluginModule }) => getPluginModule())
+        .filter(
+          (resource) =>
+            !installedNames.has(resource.metadata.name) &&
+            !getPluginIdentities(resource).some((identity) => installedIdentities.has(identity)),
+        );
+
+      return [...installedPlugins, ...localPlugins];
     },
 
     importPluginModule: async (resource: PluginModuleResource) => {
       const override = await loadBundledOverride(resource.metadata.name);
       if (override) {
+        if (additionalBundledPluginModules.some(({ name }) => name === resource.metadata.name)) {
+          configurePluginAssetPath(basePath);
+        }
         const {
           metadata: { version, registry },
           spec: { plugins },

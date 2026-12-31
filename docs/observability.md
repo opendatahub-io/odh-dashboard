@@ -254,6 +254,8 @@ resources:
 | No custom interactivity beyond time range and variable filtering | Tight integration with PatternFly components or existing page state |
 | Historical trends and aggregated views over time windows | Real-time streaming or event-driven updates |
 
+REST endpoints fronted by a Perses proxy datasource can be mapped to time-series data with the bundled `RestStatQuery` plugin; see `packages/observability/src/perses/rest-stat/README.md`. The Perses server must have the `rest-stat` plugin module installed in its plugin path before it can validate these dashboards. Use custom code when no Perses datasource exists.
+
 ---
 
 ## Embedding Perses Dashboards in Other Packages
@@ -457,14 +459,14 @@ Add `@odh-dashboard/observability` and its peer dependencies to the `shared` sec
 
 ```js
 // packages/<your-package>/frontend/config/moduleFederation.js
-shared: {
+const shared = {
   // ...existing shared deps (react, react-dom, react-router, @patternfly/react-core, etc.)...
   '@odh-dashboard/observability': {
     singleton: true,
     requiredVersion: '*',
     import: false,
   },
-}
+};
 ```
 
 #### CSS loader includes
@@ -475,7 +477,7 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
 
 ```js
 // rspack.dev.js
-{
+const cssRule = {
   test: /\.css$/,
   include: [
     SRC_DIR,
@@ -486,12 +488,12 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
     path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'),  // required for Perses
   ],
   use: ['style-loader', 'css-loader'],
-}
+};
 ```
 
 ```js
 // rspack.prod.js
-{
+const cssRule = {
   test: /\.css$/,
   include: [
     SRC_DIR,
@@ -502,7 +504,7 @@ In both `rspack.dev.js` and `rspack.prod.js`, add the observability path to the 
     path.resolve(ROOT_NODE_MODULES, '@odh-dashboard/observability'),  // required for Perses
   ],
   use: [MiniCssExtractPlugin.loader, 'css-loader'],
-}
+};
 ```
 
 Where `ROOT_NODE_MODULES` is `path.resolve(RELATIVE_DIRNAME, '../../../node_modules')` (the monorepo root `node_modules`).

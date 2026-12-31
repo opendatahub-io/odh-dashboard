@@ -1,0 +1,19 @@
+{
+  "name": "@odh-dashboard/observability-rest-stat",
+  "version": "0.0.0",
+  "perses": {
+    "schemasPath": "schemas",
+    "plugins": [
+      {
+        "kind": "TimeSeriesQuery",
+        "spec": {
+          "name": "RestStatQuery",
+          "display": {
+            "name": "REST Stat Query",
+            "description": "Runs a REST request through the Perses proxy and maps JSON to TimeSeriesData."
+          }
+        }
+      }
+    ]
+  }
+}
