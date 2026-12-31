@@ -76,7 +76,7 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
 }) => {
   const navigate = useNavigate();
   const trackEvent = useTrackEvent();
-  const { refresh } = useMaaSGovernanceContext();
+  const { refresh, tenantRequestOptions } = useMaaSGovernanceContext();
   const { data: nameDescData, onDataChange: onNameDescChange } = useK8sNameDescriptionFieldData(
     initialPolicy
       ? {
@@ -166,7 +166,7 @@ const PolicyForm: React.FC<PolicyFormProps> = ({
     };
 
     try {
-      const apiOpts: APIOptions = {};
+      const apiOpts: APIOptions = tenantRequestOptions({});
       if (!initialPolicy) {
         const request: CreatePolicyRequest = { name: nameDescData.k8sName.value, ...sharedFields };
         await createAuthPolicy()(apiOpts, request);

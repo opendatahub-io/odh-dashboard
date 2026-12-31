@@ -77,6 +77,19 @@ describe('MaaS Auth Policies', () => {
     authPoliciesPage.visit();
   });
 
+  // TODO(RHAI-156649): Test flag-on switching and the x-maas-tenant header with multiple tenants.
+  // TODO(RHAI-156182): Mock the chosen admin-tenant source and verify the picker excludes
+  // visible tenants that the caller cannot administer.
+  it('should keep the tenant header absent while multi-tenancy is disabled', () => {
+    cy.intercept('GET', '/maas/api/v1/all-policies', (request) => {
+      expect(request.headers).not.to.have.property('x-maas-tenant');
+      request.reply({ data: mockAuthPolicies() });
+    }).as('policiesWithoutTenant');
+
+    authPoliciesPage.visit();
+    cy.wait('@policiesWithoutTenant');
+  });
+
   it('should show the empty state when there are no auth policies', () => {
     cy.interceptOdh('GET /maas/api/v1/all-policies', { data: [] });
     authPoliciesPage.visit();

@@ -2153,6 +2153,30 @@ class MaaSGovernancePage {
     return cy.findByTestId('app-page-description');
   }
 
+  findActiveTenant(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('active-maas-tenant');
+  }
+
+  findSwitchTenantButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('switch-tenant-button');
+  }
+
+  findSwitchTenantModal(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return cy.findByTestId('switch-tenant-modal');
+  }
+
+  findTenantChoice(name: string): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findSwitchTenantModal().findByTestId(`tenant-choice-${name}`);
+  }
+
+  findConfirmSwitchTenantButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findSwitchTenantModal().findByTestId('confirm-switch-tenant');
+  }
+
+  findCancelSwitchTenantButton(): Cypress.Chainable<JQuery<HTMLElement>> {
+    return this.findSwitchTenantModal().findByTestId('cancel-switch-tenant');
+  }
+
   findOverviewTab(): Cypress.Chainable<JQuery<HTMLElement>> {
     return cy.findByTestId('overview-tab');
   }

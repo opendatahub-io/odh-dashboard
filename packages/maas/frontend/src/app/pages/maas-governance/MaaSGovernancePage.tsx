@@ -8,6 +8,7 @@ import EmptyStatePage from './EmptyStatePage';
 import SubscriptionsTab from './SubscriptionsTab';
 import AuthPoliciesTab from './AuthPoliciesTab';
 import OverviewTab from './OverviewTab';
+import GovernanceTenantControl from './GovernanceTenantControl';
 
 export const OVERVIEW_TAB = 'overview';
 const SUBSCRIPTIONS_TAB = 'subscriptions';
@@ -15,7 +16,17 @@ const AUTH_POLICIES_TAB = 'auth-policies';
 const VALID_TABS = [OVERVIEW_TAB, SUBSCRIPTIONS_TAB, AUTH_POLICIES_TAB];
 
 const MaaSGovernancePage: React.FC = () => {
-  const { isEmpty, overviewLoaded, overviewError } = useMaaSGovernanceContext();
+  const {
+    multiTenancyEnabled,
+    isEmpty,
+    overviewLoaded,
+    overviewError,
+    tenants,
+    tenantsError,
+    selectedTenant,
+    setSelectedTenant,
+  } = useMaaSGovernanceContext();
+  const showTenantControl = multiTenancyEnabled && !tenantsError && selectedTenant !== undefined;
 
   const { tab } = useParams<{ tab: string }>();
   const navigate = useNavigate();
@@ -36,6 +47,17 @@ const MaaSGovernancePage: React.FC = () => {
       loaded={overviewLoaded || !!overviewError}
       empty={isEmpty}
       loadError={overviewError}
+      headerContent={
+        showTenantControl ? (
+          <GovernanceTenantControl
+            enabled={multiTenancyEnabled}
+            tenants={tenants}
+            tenantsError={tenantsError}
+            selectedTenant={selectedTenant}
+            setSelectedTenant={setSelectedTenant}
+          />
+        ) : undefined
+      }
       emptyStatePage={
         <EmptyStatePage
           returnTo={`${URL_PREFIX}/maas-governance`}
