@@ -1,9 +1,8 @@
 name: Fullsend scripts test
 
-# Runs the unit tests for the Jira code pilot's dispatch script and workflow
-# contracts (.fullsend/scripts/tests/test_jira_dispatch.py), for host-side
-# PR image capture (.fullsend/scripts/tests/test_fetch_pr_images.py), and the
-# self-tests of the review host scripts and registry.
+# Runs the unit tests for host-side PR image capture
+# (.fullsend/scripts/tests/test_fetch_pr_images.py), and the self-tests of the
+# review host scripts and registry.
 # No network calls, no secrets.
 
 on:
@@ -16,8 +15,6 @@ on:
       - ".fullsend/personas/**"
       - ".fullsend/harness/**"
       - ".fullsend/config.yaml"
-      - ".github/workflows/fullsend-poll-jira.yaml"
-      - ".github/workflows/fullsend-code-jira.yaml"
       - ".github/workflows/fullsend-scripts-test.yaml"
 
 permissions:
@@ -38,9 +35,6 @@ jobs:
 
       - name: Install test dependencies
         run: python -m pip install "PyYAML==6.0.3" "jsonschema==4.23.0"
-
-      - name: Run Jira dispatch tests
-        run: python .fullsend/scripts/tests/test_jira_dispatch.py -v
 
       - name: Run PR image capture tests
         run: python .fullsend/scripts/tests/test_fetch_pr_images.py -v
