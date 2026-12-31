@@ -702,6 +702,52 @@ describe('Model Serving Deploy Wizard', () => {
     });
   });
 
+  it('Badges only hardware profiles recommended by the selected serving runtime', () => {
+    initIntercepts({ modelType: ServingRuntimeModelType.GENERATIVE, vLLMDeploymentOnMaaS: true });
+
+    modelServingGlobal.visit('test-project');
+    modelServingGlobal.findDeployModelButton().click();
+    modelServingWizard.findModelTypeSelectOption(ModelTypeLabel.GENERATIVE).should('exist').click();
+    modelServingWizard
+      .findModelLocationSelectOption(ModelLocationSelectOption.EXISTING)
+      .should('exist')
+      .click();
+    modelServingWizard.findExistingConnectionSelect().should('exist').click();
+    modelServingWizard
+      .findExistingConnectionSelectOption('Test URI Secret')
+      .should('exist')
+      .click();
+    modelServingWizard.findNextButton().should('be.enabled').click();
+
+    modelServingWizard.selectDeploymentMethodByKey('legacy');
+    hardwareProfileSection.findSelect().should('contain.text', 'Small');
+
+    // Runtime annotated with ["nvidia.com/gpu"]: only the GPU profile is badged.
+    modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+    modelServingWizard.selectGlobalScopedTemplateOption('vLLM NVIDIA');
+    hardwareProfileSection.findSelect().click();
+    hardwareProfileSection
+      .findProfileOption(/NVIDIA GPU Profile/)
+      .should('contain.text', 'Compatible');
+    hardwareProfileSection
+      .findProfileOption(/Small Profile/)
+      .should('not.contain.text', 'Compatible');
+    hardwareProfileSection
+      .findProfileOption(/Large Profile/)
+      .should('not.contain.text', 'Compatible');
+    hardwareProfileSection.findSelect().click();
+
+    // Runtime without the annotation: no profile is badged.
+    modelServingWizard.findServingRuntimeTemplateSearchSelector().click();
+    modelServingWizard.selectGlobalScopedTemplateOption('vLLM AMD');
+    modelServingWizard
+      .findServingRuntimeTemplateSearchSelector()
+      .should('contain.text', 'vLLM AMD');
+    hardwareProfileSection.findSelect().should('contain.text', 'Small').click();
+    hardwareProfileSection.findProfileOption(/NVIDIA GPU Profile/).should('exist');
+    hardwareProfileSection.findProfileList().should('not.contain.text', 'Compatible');
+  });
+
   it('Create a new predictive deployment and submit', () => {
     initIntercepts({ modelType: ServingRuntimeModelType.PREDICTIVE });
     cy.interceptK8sList(
