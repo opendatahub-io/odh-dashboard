@@ -14,4 +14,5 @@ export enum IconSize {
 export type Namespace = {
   name: string;
   displayName?: string;
+  description?: string;
 };

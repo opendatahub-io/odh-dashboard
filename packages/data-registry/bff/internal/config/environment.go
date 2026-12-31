@@ -131,6 +131,10 @@ type EnvConfig struct {
 	// DataRegistryConfigMapKey is the key within DataRegistryConfigMapName holding the URL.
 	DataRegistryConfigMapKey string
 
+	// DataRegistryNamespace scopes the named global selection ConfigMap. The deployed module
+	// reads DATA_REGISTRY_NAMESPACE from the selectionNamespace key in data-registry-config.
+	DataRegistryNamespace string
+
 	// ─── DEPRECATED ─────────────────────────────────────────────
 	// The following fields are deprecated and maintained for backward compatibility
 	// Use DeploymentMode instead

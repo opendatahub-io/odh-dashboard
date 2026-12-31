@@ -43,8 +43,10 @@ import ConnectionError from '~/app/components/errors/ConnectionError';
 import { shouldDisplayConnectionWarning } from '~/app/utilities/connectionUtils';
 import noProjectsImage from '~/images/RHOAI-Registerdata-Noprojects-RGB.png';
 import { useDataRegistryTrackEvent } from '~/app/hooks/useDataRegistryTrackEvent';
+import { useGlobalProjectDiscovery } from '~/app/hooks/useGlobalProjectDiscovery';
 import { DATA_REGISTRY_EVENT_NAMES } from '~/app/utilities/tracking';
 import { browseUrl } from '~/app/utilities/routes';
+import useIsDataRegistryAdmin from '~/app/hooks/useIsDataRegistryAdmin';
 
 // TODO: Replace with isAvailableProject from @odh-dashboard/k8s-core when BFF returns filtered projects
 const HIDDEN_NS_PREFIXES = ['openshift-', 'kube-'];
@@ -115,6 +117,9 @@ const ProjectCreationErrorPage: React.FC<ProjectCreationErrorPageProps> = ({
 const DataRegistryPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
+  const isAdmin = useIsDataRegistryAdmin();
+  const [globalProjectDiscovery] = useGlobalProjectDiscovery();
+  const globalSourceProject = globalProjectDiscovery?.projects[0]?.namespace;
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
     SupportedArea.UNIFIED_PROJECT_SELECTOR,
   ).status;
@@ -141,9 +146,10 @@ const DataRegistryPage: React.FC = () => {
       namespaces.filter(
         (ns) =>
           !HIDDEN_NS_PREFIXES.some((prefix) => ns.name.startsWith(prefix)) &&
-          !HIDDEN_NS.includes(ns.name),
+          !HIDDEN_NS.includes(ns.name) &&
+          (isAdmin || !globalSourceProject || ns.name !== globalSourceProject),
       ),
-    [namespaces],
+    [globalSourceProject, isAdmin, namespaces],
   );
 
   const projectNamespaces = React.useMemo(

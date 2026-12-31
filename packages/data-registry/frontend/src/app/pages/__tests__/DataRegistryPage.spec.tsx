@@ -39,8 +39,16 @@ jest.mock('~/app/hooks/useAssets', () => ({ useAssets: jest.fn() }));
 jest.mock('~/app/hooks/useCollections', () => ({ useCollections: jest.fn() }));
 jest.mock('~/app/hooks/useConnections', () => ({ useConnections: jest.fn() }));
 jest.mock('~/app/hooks/useLabels', () => ({ useLabels: jest.fn() }));
+jest.mock('~/app/hooks/useGlobalProjectDiscovery', () => ({
+  GlobalProjectDiscoveryProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useGlobalProjectDiscovery: () => mockUseGlobalProjectDiscovery(),
+}));
 jest.mock('~/app/hooks/useDataRegistryTrackEvent', () => ({
   useDataRegistryTrackEvent: () => jest.fn(),
+}));
+jest.mock('~/app/hooks/useIsDataRegistryAdmin', () => ({
+  __esModule: true,
+  default: () => true,
 }));
 
 jest.mock('~/app/utilities/access', () => ({
@@ -158,6 +166,7 @@ const mockUseAssets = jest.mocked(useAssets);
 const mockUseCollections = jest.mocked(useCollections);
 const mockUseConnections = jest.mocked(useConnections);
 const mockUseLabels = jest.mocked(useLabels);
+const mockUseGlobalProjectDiscovery = jest.fn();
 const mockAssetsRefresh = jest.fn().mockResolvedValue([]);
 const mockCollectionsRefresh = jest.fn().mockResolvedValue([]);
 const mockConnectionsRefresh = jest.fn().mockResolvedValue([]);
@@ -208,6 +217,7 @@ describe('DataRegistryPage UPS project synchronization', () => {
     mockUseLabels.mockReturnValue([[], true, undefined, mockLabelsRefresh] as ReturnType<
       typeof useLabels
     >);
+    mockUseGlobalProjectDiscovery.mockReturnValue([undefined, true, undefined, jest.fn()]);
     mockUseIsAreaAvailable.mockReturnValue({ status: true } as ReturnType<
       typeof useIsAreaAvailable
     >);

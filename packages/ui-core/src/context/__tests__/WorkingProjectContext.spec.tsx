@@ -884,6 +884,92 @@ describe('WorkingProjectProvider', () => {
     expect(working?.activeProject).toBeNull();
   });
 
+  it('should hide filtered projects from navigation and reject discovery or persistence for them', async () => {
+    const onProjectChange = jest.fn();
+    const discoverProject = jest.fn(async (name: string) => ({ name }));
+    const rememberProject = jest.fn(async () => undefined);
+    let working: WorkingProjectContextType | undefined;
+    const Filter: React.FC = () => {
+      const context = useWorkingProject();
+      const { registerProjectVisibilityFilter } = context;
+      React.useLayoutEffect(
+        () => registerProjectVisibilityFilter?.((name) => name !== 'second-project'),
+        [registerProjectVisibilityFilter],
+      );
+      working = context;
+      return null;
+    };
+
+    render(
+      <WorkingProjectProvider
+        projects={[firstProject, secondProject]}
+        activeProject={secondProject}
+        onProjectChange={onProjectChange}
+        discoverProject={discoverProject}
+        rememberProject={rememberProject}
+      >
+        <Filter />
+      </WorkingProjectProvider>,
+    );
+
+    expect(working?.projects).toEqual([firstProject]);
+    expect(working?.activeProject).toBeNull();
+    act(() => working?.selectProject(secondProject));
+    act(() => working?.requestProjectChange?.(secondProject));
+    expect(onProjectChange).not.toHaveBeenCalled();
+    await expect(
+      working?.discoverProject?.('second-project', new AbortController().signal),
+    ).rejects.toThrow('No access to that project, or it is not available.');
+    await expect(
+      working?.rememberProject?.('second-project', new AbortController().signal),
+    ).rejects.toThrow('That project is not available in the project selector.');
+    expect(discoverProject).not.toHaveBeenCalled();
+    expect(rememberProject).not.toHaveBeenCalled();
+  });
+
+  it('should apply visibility filters registered while project discovery is pending', async () => {
+    let resolveDiscovery: (project: ProjectIdentity) => void = () => undefined;
+    const discoveryResult = new Promise<ProjectIdentity>((resolve) => {
+      resolveDiscovery = resolve;
+    });
+    const discoverProject = jest.fn(() => discoveryResult);
+    let working: WorkingProjectContextType | undefined;
+    const Filter: React.FC<{ enabled: boolean }> = ({ enabled }) => {
+      const { registerProjectVisibilityFilter } = useWorkingProject();
+      React.useLayoutEffect(
+        () =>
+          enabled
+            ? registerProjectVisibilityFilter?.((name) => name !== 'shared-catalog')
+            : undefined,
+        [enabled, registerProjectVisibilityFilter],
+      );
+      return null;
+    };
+    const Consumer: React.FC = () => (
+      <WorkingProjectConsumer onContextChange={(context) => (working = context)} />
+    );
+    const renderTree = (filterEnabled: boolean) => (
+      <WorkingProjectProvider
+        projects={[firstProject, { name: 'shared-catalog' }]}
+        activeProject={firstProject}
+        onProjectChange={jest.fn()}
+        discoverProject={discoverProject}
+      >
+        <Filter enabled={filterEnabled} />
+        <Consumer />
+      </WorkingProjectProvider>
+    );
+    const view = render(renderTree(false));
+    const discovery = working?.discoverProject?.('shared-catalog', new AbortController().signal);
+    view.rerender(renderTree(true));
+
+    await act(async () => {
+      resolveDiscovery({ name: 'shared-catalog' });
+      await expect(discovery).rejects.toThrow('No access to that project, or it is not available.');
+    });
+    expect(discoverProject).toHaveBeenCalledTimes(1);
+  });
+
   it('should transition through source states without exposing stale projects', () => {
     let working: WorkingProjectContextType | undefined;
     const view = (

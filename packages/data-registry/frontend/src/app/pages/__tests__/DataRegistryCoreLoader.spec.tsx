@@ -9,6 +9,7 @@ import { useWorkingProject } from '@odh-dashboard/ui-core/context/WorkingProject
 import RhoaiWorkingProjectAdapter from '@odh-dashboard/internal/concepts/projects/RhoaiWorkingProjectAdapter';
 import DataRegistryCoreLoader from '~/app/pages/DataRegistryCoreLoader';
 import { useAssets } from '~/app/hooks/useAssets';
+import { useGlobalProjectDiscovery } from '~/app/hooks/useGlobalProjectDiscovery';
 import { fetchCollections } from '~/app/api/dataRegistry';
 
 jest.mock('~/app/pages/InvalidDataRegistryProject', () => ({
@@ -43,11 +44,39 @@ const AssetRequestConsumer: React.FC = () => {
   );
 };
 
+const ImplicitPreferredAssetRequestConsumer: React.FC = () => {
+  const [discovery] = useGlobalProjectDiscovery();
+  const project =
+    discovery?.state === 'selected' && discovery.projects[0]?.namespace === 'shared-catalog'
+      ? 'project-a'
+      : 'shared-catalog';
+  React.useEffect(() => {
+    requestedAssetProjects.push(project);
+  }, [project]);
+  const [, loaded, error, , collectionNames] = useAssets(project);
+  return (
+    <span data-testid="asset-result">
+      {JSON.stringify({ loaded, error: error?.message, collectionNames })}
+    </span>
+  );
+};
+
 const mockUseIsAreaAvailable = jest.fn();
+const mockUseIsDataRegistryAdmin = jest.fn();
+const mockUseGlobalProjectDiscovery = jest.fn();
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
   SupportedArea: { UNIFIED_PROJECT_SELECTOR: 'unified-project-selector' },
   useIsAreaAvailable: () => mockUseIsAreaAvailable(),
+}));
+
+jest.mock('~/app/hooks/useIsDataRegistryAdmin', () => ({
+  __esModule: true,
+  default: () => mockUseIsDataRegistryAdmin(),
+}));
+jest.mock('~/app/hooks/useGlobalProjectDiscovery', () => ({
+  GlobalProjectDiscoveryProvider: ({ children }: React.PropsWithChildren) => <>{children}</>,
+  useGlobalProjectDiscovery: () => mockUseGlobalProjectDiscovery(),
 }));
 
 const Consumer: React.FC = () => {
@@ -156,6 +185,8 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
   beforeEach(() => {
     localStorage.clear();
     mockUseIsAreaAvailable.mockReturnValue({ status: true });
+    mockUseIsDataRegistryAdmin.mockReturnValue(true);
+    mockUseGlobalProjectDiscovery.mockReturnValue([undefined, true, undefined, jest.fn()]);
     requestedAssetProjects.length = 0;
   });
 
@@ -331,5 +362,127 @@ describe('DataRegistryCoreLoader with the host working project provider', () => 
       'missing',
       expect.objectContaining({ signal: expect.any(AbortSignal) }),
     );
+  });
+
+  it('should not synchronize a deep link to the global source after discovery resolves', async () => {
+    const initialEntry = '/ai-hub/data/browse/assets/table/shared-catalog/collection/asset';
+    const fetchCollectionsMock = jest.mocked(fetchCollections);
+    mockUseIsAreaAvailable.mockReturnValue({ status: true });
+    mockUseIsDataRegistryAdmin.mockReturnValue(false);
+    const refresh = jest.fn();
+    mockUseGlobalProjectDiscovery.mockReturnValue([undefined, false, undefined, refresh]);
+    const view = render(
+      <Harness initialEntry={initialEntry} projectNames={['project-a', 'shared-catalog']}>
+        <AssetRequestConsumer />
+      </Harness>,
+    );
+
+    expect(screen.getByTestId('location').textContent).toBe(initialEntry);
+    expect(requestedAssetProjects).not.toContain('shared-catalog');
+
+    mockUseGlobalProjectDiscovery.mockReturnValue([
+      { state: 'selected', projects: [{ namespace: 'shared-catalog' }] },
+      true,
+      undefined,
+      refresh,
+    ]);
+    view.rerender(
+      <Harness initialEntry={initialEntry} projectNames={['project-a', 'shared-catalog']}>
+        <AssetRequestConsumer />
+      </Harness>,
+    );
+
+    await screen.findByTestId('invalid-project');
+    expect(screen.getByTestId('active-project')).not.toHaveTextContent('shared-catalog');
+    expect(screen.getByTestId('location').textContent).toBe(initialEntry);
+    expect(screen.queryByTestId('asset-result')).not.toBeInTheDocument();
+    expect(requestedAssetProjects).not.toContain('shared-catalog');
+    expect(fetchCollectionsMock).not.toHaveBeenCalledWith('shared-catalog', expect.anything());
+
+    fireEvent.click(screen.getByTestId('select-a'));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe(
+        '/ai-hub/data/browse?project=project-a',
+      ),
+    );
+    expect(screen.getByTestId('active-project')).toHaveTextContent('project-a');
+    expect(requestedAssetProjects).toContain('project-a');
+    expect(fetchCollectionsMock).toHaveBeenCalledWith(
+      'project-a',
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it('should wait for discovery before mounting consumers on an implicit legacy browse route', async () => {
+    mockUseIsAreaAvailable.mockReturnValue({ status: false });
+    mockUseIsDataRegistryAdmin.mockReturnValue(false);
+    const refresh = jest.fn();
+    mockUseGlobalProjectDiscovery.mockReturnValue([undefined, false, undefined, refresh]);
+    const view = render(
+      <Harness initialEntry="/ai-hub/data/browse" projectNames={['shared-catalog', 'project-a']}>
+        <ImplicitPreferredAssetRequestConsumer />
+      </Harness>,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Checking project availability');
+    expect(screen.queryByTestId('asset-result')).not.toBeInTheDocument();
+    expect(requestedAssetProjects).not.toContain('shared-catalog');
+
+    mockUseGlobalProjectDiscovery.mockReturnValue([
+      { state: 'selected', projects: [{ namespace: 'shared-catalog' }] },
+      true,
+      undefined,
+      refresh,
+    ]);
+    view.rerender(
+      <Harness initialEntry="/ai-hub/data/browse" projectNames={['shared-catalog', 'project-a']}>
+        <ImplicitPreferredAssetRequestConsumer />
+      </Harness>,
+    );
+
+    expect(await screen.findByTestId('asset-result')).toBeInTheDocument();
+    expect(requestedAssetProjects).not.toContain('shared-catalog');
+    expect(requestedAssetProjects).toContain('project-a');
+  });
+
+  it.each([
+    {
+      label: 'a discovery request failure',
+      discovery: undefined,
+      error: new Error('Forbidden'),
+    },
+    {
+      label: 'an unavailable discovery response',
+      discovery: { state: 'unavailable' as const, projects: [] },
+      error: undefined,
+    },
+  ])('should preserve local project routes after $label', async ({ discovery, error }) => {
+    const initialEntry = '/ai-hub/data/browse/assets/table/project-a/collection/asset';
+    const refresh = jest.fn();
+    mockUseIsAreaAvailable.mockReturnValue({ status: true });
+    mockUseIsDataRegistryAdmin.mockReturnValue(false);
+    mockUseGlobalProjectDiscovery.mockReturnValue([undefined, false, undefined, refresh]);
+    const view = render(
+      <Harness initialEntry={initialEntry} projectNames={['project-a', 'shared-catalog']}>
+        <AssetRequestConsumer />
+      </Harness>,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('Checking project availability');
+
+    mockUseGlobalProjectDiscovery.mockReturnValue([discovery, true, error, refresh]);
+    view.rerender(
+      <Harness initialEntry={initialEntry} projectNames={['project-a', 'shared-catalog']}>
+        <AssetRequestConsumer />
+      </Harness>,
+    );
+
+    expect(await screen.findByTestId('global-project-availability-error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(screen.getByTestId('asset-result')).toBeInTheDocument();
+    expect(requestedAssetProjects).toContain('project-a');
+    expect(requestedAssetProjects).not.toContain('shared-catalog');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 });

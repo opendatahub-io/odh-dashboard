@@ -111,6 +111,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	var err error
 	// used only on mocked k8s client
 	var testEnv *envtest.Environment
+	var mockClientset kubernetes.Interface
 	var rootCAs *x509.CertPool
 
 	// Initialize CA pool if bundle paths are provided
@@ -149,9 +150,8 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 
 	if cfg.MockK8Client {
 		//mock all k8s calls with 'env test'
-		var clientset kubernetes.Interface
 		ctx, cancel := context.WithCancel(context.Background())
-		testEnv, clientset, err = k8mocks.SetupEnvTest(k8mocks.TestEnvInput{
+		testEnv, mockClientset, err = k8mocks.SetupEnvTest(k8mocks.TestEnvInput{
 			Logger: logger,
 			Ctx:    ctx,
 			Cancel: cancel,
@@ -160,7 +160,7 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 			return nil, fmt.Errorf("failed to setup envtest: %w", err)
 		}
 		//create mocked kubernetes client factory
-		k8sFactory, err = k8mocks.NewMockedKubernetesClientFactory(clientset, testEnv, logger)
+		k8sFactory, err = k8mocks.NewMockedKubernetesClientFactory(mockClientset, testEnv, logger)
 
 	} else {
 		//create kubernetes client factory
@@ -170,7 +170,6 @@ func NewApp(cfg config.EnvConfig, logger *slog.Logger) (*App, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to create Kubernetes client: %w", err)
 	}
-
 	// Initialize BFF client factory for inter-BFF communication
 	var bffFactory bffclient.BFFClientFactory
 	bffConfig := bffclient.NewDefaultBFFClientConfig()
@@ -271,6 +270,9 @@ func (app *App) Routes() http.Handler {
 	apiRouter.GET(NamespacePath, app.GetNamespacesHandler)
 	apiRouter.GET(ConnectionsPath, app.GetConnectionsHandler)
 	apiRouter.GET(RegistryAccessPath, app.GetRegistryAccessHandler)
+	apiRouter.GET(GlobalProjectSettingPath, app.GetGlobalProjectSettingHandler)
+	apiRouter.PUT(GlobalProjectSettingPath, app.PutGlobalProjectSettingHandler)
+	apiRouter.GET(GlobalProjectDiscoveryPath, app.GetGlobalProjectDiscoveryHandler)
 
 	// Inter-BFF Communication routes — wire your target BFF endpoints here.
 	// Example:
@@ -294,6 +296,10 @@ func (app *App) Routes() http.Handler {
 	// Exact path, not a subtree: a project named "registry-access" still reaches
 	// /api/v1/registry-access/namespaces through the catchall proxy.
 	appMux.Handle(RegistryAccessPath, apiRouter)
+	appMux.Handle(GlobalProjectSettingPath, apiRouter)
+	appMux.Handle(GlobalProjectDiscoveryPath, apiRouter)
+	appMux.Handle(PathPrefix+GlobalProjectSettingPath, http.StripPrefix(PathPrefix, apiRouter))
+	appMux.Handle(PathPrefix+GlobalProjectDiscoveryPath, http.StripPrefix(PathPrefix, apiRouter))
 	appMux.Handle(PathPrefix+ApiPathPrefix+"/", http.StripPrefix(PathPrefix, apiRouter))
 
 	// Data Registry API catchall proxy (Iceberg REST-compatible + RHOAI extensions):

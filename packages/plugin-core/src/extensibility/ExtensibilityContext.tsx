@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { PluginStoreProvider } from '@openshift/dynamic-plugin-sdk';
+import { PluginStoreProvider, type FeatureFlags } from '@openshift/dynamic-plugin-sdk';
 import { type AppExtensions, useAppExtensions } from './useAppExtensions';
 import { PluginStore } from '../core/plugin-store';
 
@@ -10,6 +10,8 @@ type ExtensibilityContextProviderProps = {
   mfRemotes?: string | null;
   /** Rendered until all extensions are loaded. Defaults to nothing. */
   loadingFallback?: React.ReactNode;
+  /** Initial feature flags for standalone hosts that have no dashboard shell. */
+  initialFeatureFlags?: FeatureFlags;
   children: React.ReactNode;
 };
 
@@ -22,13 +24,20 @@ export const ExtensibilityContextProvider: React.FC<ExtensibilityContextProvider
   staticExtensions,
   mfRemotes,
   loadingFallback = null,
+  initialFeatureFlags,
   children,
 }) => {
   const [appExtensions, loaded] = useAppExtensions(staticExtensions, mfRemotes);
-  const store = React.useMemo(
-    () => (loaded ? new PluginStore(appExtensions) : null),
-    [appExtensions, loaded],
-  );
+  const store = React.useMemo(() => {
+    if (!loaded) {
+      return null;
+    }
+    const newStore = new PluginStore(appExtensions);
+    if (initialFeatureFlags) {
+      newStore.setFeatureFlags(initialFeatureFlags);
+    }
+    return newStore;
+  }, [appExtensions, initialFeatureFlags, loaded]);
   if (!store) {
     return loadingFallback;
   }
