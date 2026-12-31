@@ -36,7 +36,9 @@ const BrandingPreview: React.FC<BrandingPreviewProps> = ({
       data-testid={`${testId}-bar`}
     >
       <Brand
-        className={isIcon ? 'odh-branding-preview__icon' : 'odh-branding-preview__logo'}
+        className={`pf-v6-u-display-block ${
+          isIcon ? 'odh-branding-preview__icon' : 'odh-branding-preview__logo'
+        }`}
         widths={isIcon ? ICON_SIZE : undefined}
         heights={isIcon ? ICON_SIZE : LOGO_HEIGHT}
         src={src}

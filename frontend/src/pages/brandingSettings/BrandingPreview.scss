@@ -13,14 +13,13 @@
   }
 
   &__logo {
-    display: block;
+    // The width of a logo in the PatternFly masthead.
     max-width: min(189px, 100%);
     object-fit: contain;
     object-position: left;
   }
 
   &__icon {
-    display: block;
     object-fit: contain;
   }
 }
