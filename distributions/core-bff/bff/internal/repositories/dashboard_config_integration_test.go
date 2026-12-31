@@ -36,9 +36,10 @@ func newFakeDynClientWithDashboardConfig(disableProjects bool) *dynamicfake.Fake
 			},
 			"spec": map[string]any{
 				"dashboardConfig": map[string]any{
-					"disableProjects": disableProjects,
-					"disableKServe":   true,
-					"dataRegistry":    true,
+					"disableProjects":  disableProjects,
+					"disableKServe":    true,
+					"dataRegistry":     true,
+					"maasMultiTenancy": true,
 				},
 			},
 		},
@@ -73,6 +74,7 @@ func TestGetDashboardConfig_PrivilegedRead_ReturnsRealConfig(t *testing.T) {
 
 	// New feature flags are preserved through the typed core-bff model.
 	assert.True(t, config.Spec.DashboardConfig.DataRegistry)
+	assert.True(t, config.Spec.DashboardConfig.MaasMultiTenancy)
 }
 
 func TestGetDashboardConfig_CRDAbsent_FallsBackToDefaults(t *testing.T) {

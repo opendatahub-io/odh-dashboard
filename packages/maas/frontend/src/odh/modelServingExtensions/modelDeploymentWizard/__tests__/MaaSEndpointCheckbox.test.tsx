@@ -91,4 +91,24 @@ describe('MaaSEndpointCheckbox', () => {
     ).toBeTruthy();
     expect(screen.getByText('maas-default-gateway | openshift-ingress')).toBeTruthy();
   });
+
+  it('hides discovered MaaS gateways for project members but preserves selected gateways', () => {
+    const overrides = MaaSEndpointFieldWizardField.reducerFunctions.getFieldOverrides?.(
+      { isChecked: false },
+      {
+        'maas/gateways': [
+          { name: 'tenant-gateway', namespace: 'tenant-ns', maas: true },
+          { name: 'selected-gateway', namespace: 'selected-ns', maas: true },
+        ],
+        'llmd-serving/gateway': {
+          selections: [{ name: 'selected-gateway', namespace: 'selected-ns' }],
+        },
+      },
+    );
+
+    expect(overrides?.['llmd-serving/gateway']?.hiddenOptions).toEqual([
+      { name: 'maas-default-gateway', namespace: 'openshift-ingress' },
+      { name: 'tenant-gateway', namespace: 'tenant-ns', maas: true },
+    ]);
+  });
 });

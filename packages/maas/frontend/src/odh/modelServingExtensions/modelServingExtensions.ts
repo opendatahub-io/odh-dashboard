@@ -10,20 +10,49 @@ import type {
   ModelServingDeploymentsBannerExtension,
   ModelServingDeploymentUserAccess,
 } from '@odh-dashboard/model-serving/extension-points';
-import { MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
+import { MAAS_MULTI_TENANCY, MODEL_AS_SERVICE_ID } from '~/odh/odhExtensions/odhExtensions';
 import type { MaaSFieldType, MaaSFieldValue } from './modelDeploymentWizard/MaaSEndpointCheckbox';
+import {
+  MaaSGatewayFieldWizardField,
+  type MaaSGatewayFieldType,
+} from './modelDeploymentWizard/MaaSGatewayField';
 
 const MAAS_ENDPOINT_FIELD_ID = 'maas/save-as-maas-checkbox';
+
+const MAAS_GATEWAY_FIELD_EXTENSION: WizardFieldExtension<MaaSGatewayFieldType, LLMdDeployment> = {
+  type: 'model-serving.deployment/wizard-field',
+  flags: { required: [MODEL_AS_SERVICE_ID, MAAS_MULTI_TENANCY] },
+  properties: {
+    platform: MODEL_AS_SERVICE_ID,
+    field: () => Promise.resolve(MaaSGatewayFieldWizardField),
+  },
+};
+
+const MAAS_CHECKBOX_FIELD_EXTENSION: WizardFieldExtension<MaaSFieldType, LLMdDeployment> = {
+  type: 'model-serving.deployment/wizard-field',
+  flags: {
+    required: [MODEL_AS_SERVICE_ID],
+  },
+  properties: {
+    platform: MODEL_AS_SERVICE_ID,
+    field: () =>
+      import('./modelDeploymentWizard/MaaSEndpointCheckbox').then(
+        (m) => m.MaaSEndpointFieldWizardField,
+      ),
+  },
+};
 
 export type ModelServingExtensions =
   | WizardFieldExtension<MaaSFieldType, LLMdDeployment>
   | WizardFieldApplyExtension<MaaSFieldValue, LLMdDeployment>
   | WizardFieldExtractorExtension<MaaSFieldValue, LLMdDeployment>
   | WizardFieldDeploymentFunctionsExtension<MaaSFieldValue, LLMdDeployment>
+  | WizardFieldExtension<MaaSGatewayFieldType, LLMdDeployment>
   | ModelServingDeploymentsBannerExtension
   | ModelServingDeploymentUserAccess<LLMdDeployment>;
 
 const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
+  MAAS_GATEWAY_FIELD_EXTENSION,
   {
     type: 'model-serving.deployments-table/user-access',
     flags: { required: [MODEL_AS_SERVICE_ID, SupportedArea.LLMD_SERVING] },
@@ -34,19 +63,7 @@ const MODEL_SERVING_EXTENSIONS: ModelServingExtensions[] = [
       PendingIndicator: () => import('./MaaSDeploymentAccessPending').then((m) => m.default),
     },
   },
-  {
-    type: 'model-serving.deployment/wizard-field',
-    flags: {
-      required: [MODEL_AS_SERVICE_ID],
-    },
-    properties: {
-      platform: MODEL_AS_SERVICE_ID,
-      field: () =>
-        import('./modelDeploymentWizard/MaaSEndpointCheckbox').then(
-          (m) => m.MaaSEndpointFieldWizardField,
-        ),
-    },
-  },
+  MAAS_CHECKBOX_FIELD_EXTENSION,
   {
     type: 'model-serving.deployment/wizard-field-apply',
     flags: {

@@ -104,6 +104,7 @@ export const blankDashboardCR: DashboardConfig = {
       guardrails: false,
       aiSafety: false,
       maasServiceTemplates: false,
+      maasMultiTenancy: false,
       automl: true,
       autorag: true,
       modelAsService: true,

@@ -57,6 +57,7 @@ export const techPreviewFlags = {
   aiSafety: false,
   hardwareProfileDRA: false,
   maasServiceTemplates: false,
+  maasMultiTenancy: false,
 } satisfies Partial<DashboardCommonConfig>;
 
 export const devTemporaryFeatureFlags = {

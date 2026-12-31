@@ -58,6 +58,7 @@ export type DashboardConfig = K8sResourceCommon & {
       guardrails: boolean;
       aiSafety: boolean;
       maasServiceTemplates: boolean;
+      maasMultiTenancy: boolean;
       automl: boolean;
       autorag: boolean;
       modelAsService: boolean;
