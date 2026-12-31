@@ -9,6 +9,7 @@ import aihubRoute from './routes/api/aihub/index';
 import apiNotFoundRoute from './routes/api/not-found';
 import buildsRoute from './routes/api/builds/index';
 import clusterSettingsRoute from './routes/api/cluster-settings/index';
+import clusterqueuesRoute from './routes/api/clusterqueues/index';
 import componentsRoute from './routes/api/components/index';
 import configRoute from './routes/api/config/index';
 import connectionTypesRoute from './routes/api/connection-types/index';
@@ -65,6 +66,7 @@ export async function registerRoutes(
   fastify.register(aihubRoute, { ...opts, prefix: '/api/aihub' });
   fastify.register(buildsRoute, { ...opts, prefix: '/api/builds' });
   fastify.register(clusterSettingsRoute, { ...opts, prefix: '/api/cluster-settings' });
+  fastify.register(clusterqueuesRoute, { ...opts, prefix: '/api/clusterqueues' });
   fastify.register(componentsRoute, { ...opts, prefix: '/api/components' });
   fastify.register(configRoute, { ...opts, prefix: '/api/config' });
   fastify.register(connectionTypesRoute, { ...opts, prefix: '/api/connection-types' });

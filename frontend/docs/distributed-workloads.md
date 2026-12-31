@@ -51,6 +51,7 @@
 | Dependency | Type | Details |
 |-----------|------|---------|
 | Kueue APIs (ClusterQueue, LocalQueue, Workload) | Backend k8s proxy | Read-only list/get via dashboard backend. |
+| `/api/clusterqueues/:namespace` | Backend Route | For users who cannot list ClusterQueues. Lists the project's LocalQueues with the user token, then reads only the referenced ClusterQueues with the dashboard ServiceAccount and returns CPU/memory quota and reservation fields. |
 | Prometheus | Backend Route | CPU/memory usage for project metrics tab. |
 | `ProjectsContext` | Frontend Concept | Projects list and preferred project for URLs and validation. |
 | `MetricsCommonContext` | Frontend Concept | Refresh interval consumed by all fetch hooks. |
@@ -67,8 +68,12 @@ Hooks short-circuit with `NotReadyError` when the feature area is disabled.
   are dropped, which can look like “not configured” even when a CR exists.
 - **Eager fetch**: Provider loads ClusterQueues, LocalQueues, and Workloads on mount for both tabs
   (TODO in `DistributedWorkloadsContext.tsx` for tab-scoped loading).
-- **`cqExists` scope**: Reflects cluster-wide valid ClusterQueues, not the current namespace
-  alone—non-admin copy may mention cluster queue setup when the mismatch is local.
+- **`cqExists` scope**: Reflects cluster-wide valid ClusterQueues for users who can list them. Other
+  users only see their project's ClusterQueues, so a project without a LocalQueue is reported as a
+  project queue problem.
+- **Project access**: Users need `list` on LocalQueues and Workloads in the project; otherwise the
+  page asks them to request access. Red Hat build of Kueue 1.4 and later includes this in the
+  `view`, `edit` and `admin` roles.
 - **Status derivation**: Pure client ordering of conditions; unusual Kueue condition ordering can
   disagree with controller truth.
 - **E2E**: Suites expect Kueue **Unmanaged** in DSC; they skip when not satisfied—easy to misread as

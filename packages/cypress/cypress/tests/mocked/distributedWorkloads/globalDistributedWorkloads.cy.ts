@@ -2,6 +2,7 @@ import { mockDashboardConfig } from '@odh-dashboard/k8s-core/__mocks__/mockDashb
 import { mockDscStatus } from '@odh-dashboard/plugin-core/__mocks__/mockDscStatus';
 import { mockComponents } from '@odh-dashboard/internal/__mocks__/mockComponents';
 import { mockK8sResourceList } from '@odh-dashboard/k8s-core/__mocks__/mockK8sResourceList';
+import { mock403Error } from '@odh-dashboard/k8s-core/__mocks__/mockK8sStatus';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import { mockDWUsageByOwnerPrometheusResponse } from '@odh-dashboard/internal/__mocks__/mockDWUsageByOwnerPrometheusResponse';
 import { mockWorkloadK8sResource } from '@odh-dashboard/internal/__mocks__/mockWorkloadK8sResource';
@@ -24,7 +25,8 @@ import {
   WorkloadModel,
 } from '@odh-dashboard/k8s-core/api/models';
 import { ProjectModel } from '../../../utils/models';
-import { globalDistributedWorkloads } from '../../../pages/distributedWorkloads';
+import { asClusterAdminUser, asProjectAdminUser } from '../../../utils/mockUsers';
+import { globalDistributedWorkloads, projectMetricsTab } from '../../../pages/distributedWorkloads';
 
 const mockContainer: PodContainer = {
   env: [],
@@ -58,6 +60,7 @@ const mockPodset: WorkloadPodSet = {
 };
 
 type HandlersProps = {
+  asUser?: () => void;
   isKueueInstalled?: boolean;
   disableDistributedWorkloads?: boolean;
   hasProjects?: boolean;
@@ -67,6 +70,7 @@ type HandlersProps = {
 };
 
 const initIntercepts = ({
+  asUser = asClusterAdminUser,
   isKueueInstalled = true,
   disableDistributedWorkloads = false,
   hasProjects = true,
@@ -126,6 +130,7 @@ const initIntercepts = ({
     }),
   ],
 }: HandlersProps) => {
+  asUser();
   cy.interceptOdh(
     'GET /api/dsc/status',
     mockDscStatus({
@@ -524,5 +529,63 @@ describe('Workload Status tab', () => {
     cy.visitWithLogin('/distributedWorkloads');
     globalDistributedWorkloads.shouldHavePageTitle();
     cy.url().should('include', '/observe-monitor/workload-metrics/workload-status/test-project');
+  });
+});
+
+describe('Project user without access to cluster queues', () => {
+  const initProjectUserIntercepts = (
+    props: HandlersProps = {},
+    projectClusterQueues = [mockClusterQueueK8sResource({ name: 'test-cluster-queue' })],
+  ) => {
+    initIntercepts({
+      ...props,
+      asUser: () => asProjectAdminUser({ projects: ['test-project'] }),
+    });
+    cy.interceptK8sList(ClusterQueueModel, { statusCode: 403, body: mock403Error({}) }).as(
+      'listClusterQueues',
+    );
+    cy.interceptOdh(
+      'GET /api/clusterqueues/:namespace',
+      { path: { namespace: 'test-project' } },
+      projectClusterQueues,
+    ).as('projectClusterQueues');
+  };
+
+  it('Should render both tabs using only the cluster queues of the project', () => {
+    initProjectUserIntercepts();
+    globalDistributedWorkloads.visit();
+
+    cy.wait('@projectClusterQueues');
+    globalDistributedWorkloads.findStatusOverviewCard().should('contain.text', 'Complete: 3');
+
+    projectMetricsTab.navigateProjectMetricsPage();
+    cy.findByTestId('requested-resources-cpu-chart-container').should('exist');
+    globalDistributedWorkloads
+      .findWorkloadResourceMetricsTable()
+      .should('contain.text', 'test-workload-running');
+    cy.get('@listClusterQueues.all').should('have.length', 0);
+  });
+
+  it('Should ask for a project queue when the project has no local queue', () => {
+    initProjectUserIntercepts({ localQueues: [] }, []);
+    globalDistributedWorkloads.visit();
+    cy.findByText('Configure the project queue').should('exist');
+  });
+
+  it('Should ask for a cluster queue when the referenced cluster queue is missing', () => {
+    initProjectUserIntercepts({}, []);
+    globalDistributedWorkloads.visit();
+    cy.findByText('Configure the cluster queue').should('exist');
+  });
+
+  it('Should request access when the user cannot list the local queues of the project', () => {
+    initProjectUserIntercepts();
+    cy.interceptOdh(
+      'GET /api/clusterqueues/:namespace',
+      { path: { namespace: 'test-project' } },
+      (req) => req.reply(403, { statusCode: 403, error: 'Forbidden', message: 'Forbidden' }),
+    );
+    globalDistributedWorkloads.visit();
+    cy.findByText('Request Distributed Workloads access').should('exist');
   });
 });

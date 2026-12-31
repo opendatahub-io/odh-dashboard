@@ -240,6 +240,12 @@ rules:
       - watch
     resources:
       - mlflows
+  - apiGroups:
+      - kueue.x-k8s.io
+    resources:
+      - clusterqueues
+    verbs:
+      - get
   - verbs:
       - create
     apiGroups:

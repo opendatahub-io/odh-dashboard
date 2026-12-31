@@ -5,6 +5,7 @@ import { mockClusterQueueK8sResource } from '#~/__mocks__/mockClusterQueueK8sRes
 import useDistributedWorkloadsEnabled from '#~/concepts/distributedWorkloads/useDistributedWorkloadsEnabled';
 import { ClusterQueueKind } from '#~/k8sTypes';
 import useClusterQueues from '#~/concepts/distributedWorkloads/useClusterQueues';
+import { fetchProjectClusterQueues } from '#~/services/clusterQueuesService';
 
 const mockedClusterQueues = [mockClusterQueueK8sResource({ name: 'test-cluster-queue' })];
 
@@ -17,6 +18,11 @@ jest.mock('#~/concepts/distributedWorkloads/useDistributedWorkloadsEnabled', () 
   default: jest.fn(),
 }));
 
+jest.mock('#~/services/clusterQueuesService', () => ({
+  fetchProjectClusterQueues: jest.fn(),
+}));
+
+const fetchProjectClusterQueuesMock = jest.mocked(fetchProjectClusterQueues);
 const k8sListResourceItemsMock = jest.mocked(k8sListResourceItems<ClusterQueueKind>);
 const useDistributedWorkloadsEnabledMock = jest.mocked(useDistributedWorkloadsEnabled);
 
@@ -26,7 +32,7 @@ describe('useClusterQueues', () => {
 
     k8sListResourceItemsMock.mockResolvedValue(mockedClusterQueues);
 
-    const renderResult = testHook(useClusterQueues)();
+    const renderResult = testHook(useClusterQueues)('test-project', true, true);
     expect(k8sListResourceItemsMock).toHaveBeenCalledTimes(1);
     expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
     expect(renderResult).hookToHaveUpdateCount(1);
@@ -49,7 +55,7 @@ describe('useClusterQueues', () => {
   it('should handle errors and rethrow', async () => {
     k8sListResourceItemsMock.mockRejectedValue(new Error('error1'));
 
-    const renderResult = testHook(useClusterQueues)();
+    const renderResult = testHook(useClusterQueues)('test-project', true, true);
     expect(k8sListResourceItemsMock).toHaveBeenCalledTimes(1);
     expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
     expect(renderResult).hookToHaveUpdateCount(1);
@@ -68,5 +74,34 @@ describe('useClusterQueues', () => {
     expect(renderResult).hookToStrictEqual(standardUseFetchState([], false, new Error('error2')));
     expect(renderResult).hookToHaveUpdateCount(3);
     expect(renderResult).hookToBeStable([true, true, false, true]);
+  });
+
+  it('should not fetch until the access review is loaded', () => {
+    useDistributedWorkloadsEnabledMock.mockReturnValue(true);
+
+    const renderResult = testHook(useClusterQueues)('test-project', false, false);
+
+    expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
+    expect(k8sListResourceItemsMock).not.toHaveBeenCalled();
+    expect(fetchProjectClusterQueuesMock).not.toHaveBeenCalled();
+  });
+
+  it('should fetch only the cluster queues of the project when the user cannot list all', async () => {
+    useDistributedWorkloadsEnabledMock.mockReturnValue(true);
+    fetchProjectClusterQueuesMock.mockResolvedValue(mockedClusterQueues);
+
+    const renderResult = testHook(useClusterQueues)('test-project', false, true);
+    await renderResult.waitForNextUpdate();
+
+    expect(renderResult).hookToStrictEqual(standardUseFetchState(mockedClusterQueues, true));
+    expect(k8sListResourceItemsMock).not.toHaveBeenCalled();
+
+    renderResult.rerender('test-project-2', false, true);
+    expect(renderResult).hookToStrictEqual(standardUseFetchState([]));
+    await renderResult.waitForNextUpdate();
+    expect(fetchProjectClusterQueuesMock.mock.calls).toEqual([
+      ['test-project'],
+      ['test-project-2'],
+    ]);
   });
 });

@@ -1,6 +1,7 @@
 import * as React from 'react';
 import { Bullseye, Alert, Spinner } from '@patternfly/react-core';
 import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
+import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { getDisplayNameFromK8sResource } from '@odh-dashboard/k8s-core';
 import { FetchStateObject } from '@odh-dashboard/ui-core/hooks/useFetch';
 import { DEFAULT_LIST_FETCH_STATE } from '@odh-dashboard/ui-core/utilities/fetchState';
@@ -9,8 +10,10 @@ import { MetricsCommonContext } from '@odh-dashboard/ui-core/contexts/MetricsCom
 import { conditionalArea } from '@odh-dashboard/ui-core/components/conditionalArea';
 import { useMakeFetchObject } from '@odh-dashboard/ui-core/hooks/useMakeFetchObject';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
+import { ClusterQueueModel } from '@odh-dashboard/k8s-core/api/models';
 import { ClusterQueueKind, LocalQueueKind, WorkloadKind } from '#~/k8sTypes';
 import useSyncPreferredProject from '#~/concepts/projects/useSyncPreferredProject';
+import { verbModelAccess } from '#~/concepts/userSSAR/utils';
 import { ProjectsContext, byName } from '#~/concepts/projects/ProjectsContext';
 import {
   DEFAULT_DW_PROJECT_CURRENT_METRICS,
@@ -68,9 +71,17 @@ export const DistributedWorkloadsContextProvider =
       useLocalQueues(namespace, refreshRate),
     );
 
-    const allClusterQueues = useMakeFetchObject<ClusterQueueKind[]>(useClusterQueues(refreshRate));
+    const [canListClusterQueues, accessLoaded] = useAccessReview(
+      verbModelAccess('list', ClusterQueueModel),
+    );
 
-    const validCQExists = allClusterQueues.data.some((cq) => cq.spec.resourceGroups?.length);
+    const allClusterQueues = useMakeFetchObject<ClusterQueueKind[]>(
+      useClusterQueues(namespace, canListClusterQueues, accessLoaded, refreshRate),
+    );
+
+    const validCQExists =
+      allClusterQueues.data.some((cq) => cq.spec.resourceGroups?.length) ||
+      (!canListClusterQueues && localQueues.data.length === 0);
 
     const clusterQueues = {
       ...allClusterQueues,
