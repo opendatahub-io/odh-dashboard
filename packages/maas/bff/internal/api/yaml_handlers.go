@@ -16,7 +16,7 @@ import (
 
 // attachYamlHandlers registers the YAML routes.
 func attachYamlHandlers(apiRouter *httprouter.Router, app *App) {
-	apiRouter.GET(constants.YamlPath, handlerWithApp(app, GetYamlHandler))
+	apiRouter.GET(constants.YamlPath, handlerWithTenantNamespace(app, GetYamlHandler))
 }
 
 // GetYamlHandler handles GET /api/v1/yaml
@@ -46,7 +46,7 @@ func GetYamlHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprout
 		return
 	}
 
-	content, err := app.repositories.Yaml.GetYaml(ctx, name, resourceType)
+	content, err := app.requestRepositories(r).Yaml.GetYaml(ctx, name, resourceType)
 	if err != nil {
 		if errors.Is(err, repositories.ErrInvalidResourceType) {
 			app.badRequestResponse(w, r, err)
@@ -56,7 +56,7 @@ func GetYamlHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprout
 			app.notFoundResponse(w, r)
 			return
 		}
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 

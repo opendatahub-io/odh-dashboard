@@ -17,7 +17,7 @@ import {
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import TableRowTitleDescription from '@odh-dashboard/internal/components/table/TableRowTitleDescription';
 import { MaaSModelRefSummary, MaaSSubscription } from '~/app/types/subscriptions';
-import { DEFAULT_MODEL_KIND } from '~/app/utilities/authpolicies';
+import { isInternalModel } from '~/app/utilities/subscriptions';
 
 type InferencePriorityStatusModalProps = {
   subscription: MaaSSubscription;
@@ -57,9 +57,7 @@ const InferencePriorityStatusModal: React.FC<InferencePriorityStatusModalProps> 
   onClose,
 }) => {
   const internalModelKeys = new Set(
-    modelRefs
-      .filter((m) => m.modelRef.kind === DEFAULT_MODEL_KIND)
-      .map((m) => `${m.namespace}/${m.name}`),
+    modelRefs.filter(isInternalModel).map((m) => `${m.namespace}/${m.name}`),
   );
   const internalModelRefs = subscription.modelRefs.filter((modelRef) =>
     internalModelKeys.has(`${modelRef.namespace}/${modelRef.name}`),

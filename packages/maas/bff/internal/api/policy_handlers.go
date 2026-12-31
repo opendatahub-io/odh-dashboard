@@ -15,11 +15,11 @@ import (
 
 // attachPolicyHandlers registers the policy routes.
 func attachPolicyHandlers(apiRouter *httprouter.Router, app *App) {
-	apiRouter.GET(constants.PolicyListPath, handlerWithApp(app, ListPoliciesHandler))
-	apiRouter.GET(constants.PolicyViewPath, handlerWithApp(app, GetPolicyInfoHandler))
-	apiRouter.POST(constants.PolicyCreatePath, handlerWithApp(app, CreatePolicyHandler))
-	apiRouter.PUT(constants.PolicyUpdatePath, handlerWithApp(app, UpdatePolicyHandler))
-	apiRouter.DELETE(constants.PolicyDeletePath, handlerWithApp(app, DeletePolicyHandler))
+	apiRouter.GET(constants.PolicyListPath, handlerWithTenantNamespace(app, ListPoliciesHandler))
+	apiRouter.GET(constants.PolicyViewPath, handlerWithTenantNamespace(app, GetPolicyInfoHandler))
+	apiRouter.POST(constants.PolicyCreatePath, handlerWithTenantNamespace(app, CreatePolicyHandler))
+	apiRouter.PUT(constants.PolicyUpdatePath, handlerWithTenantNamespace(app, UpdatePolicyHandler))
+	apiRouter.DELETE(constants.PolicyDeletePath, handlerWithTenantNamespace(app, DeletePolicyHandler))
 }
 
 // ListPoliciesHandler handles GET /api/v1/all-policies
@@ -27,9 +27,9 @@ func attachPolicyHandlers(apiRouter *httprouter.Router, app *App) {
 func ListPoliciesHandler(app *App, w http.ResponseWriter, r *http.Request, _ httprouter.Params) {
 	ctx := r.Context()
 
-	policies, err := app.repositories.Policies.ListPolicies(ctx)
+	policies, err := app.requestRepositories(r).Policies.ListPolicies(ctx)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 
@@ -52,9 +52,9 @@ func GetPolicyInfoHandler(app *App, w http.ResponseWriter, r *http.Request, para
 		return
 	}
 
-	policy, err := app.repositories.Policies.GetPolicy(ctx, name)
+	policy, err := app.requestRepositories(r).Policies.GetPolicy(ctx, name)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 	if policy == nil {
@@ -68,9 +68,9 @@ func GetPolicyInfoHandler(app *App, w http.ResponseWriter, r *http.Request, para
 		subRefs[i] = models.ModelSubscriptionRef{Name: mr.Name, Namespace: mr.Namespace}
 	}
 
-	modelRefSummaries, err := app.repositories.Subscriptions.GetModelRefSummaries(ctx, subRefs)
+	modelRefSummaries, err := app.requestRepositories(r).Subscriptions.GetModelRefSummaries(ctx, subRefs)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 
@@ -107,7 +107,7 @@ func CreatePolicyHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 		return
 	}
 
-	policy, err := app.repositories.Policies.CreatePolicy(ctx, request)
+	policy, err := app.requestRepositories(r).Policies.CreatePolicy(ctx, request)
 	if err != nil {
 		if errors.Is(err, repositories.ErrAlreadyExists) {
 			app.errorResponse(w, r, &HTTPError{
@@ -115,7 +115,7 @@ func CreatePolicyHandler(app *App, w http.ResponseWriter, r *http.Request, _ htt
 				Error:      ErrorPayload{Code: "409", Message: err.Error()},
 			})
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}
@@ -151,9 +151,9 @@ func UpdatePolicyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 		return
 	}
 
-	policy, err := app.repositories.Policies.UpdatePolicy(ctx, name, request)
+	policy, err := app.requestRepositories(r).Policies.UpdatePolicy(ctx, name, request)
 	if err != nil {
-		app.serverErrorResponse(w, r, err)
+		app.callerKubernetesErrorResponse(w, r, err)
 		return
 	}
 	if policy == nil {
@@ -183,14 +183,14 @@ func DeletePolicyHandler(app *App, w http.ResponseWriter, r *http.Request, param
 		return
 	}
 
-	if err := app.repositories.Policies.DeletePolicy(ctx, name); err != nil {
+	if err := app.requestRepositories(r).Policies.DeletePolicy(ctx, name); err != nil {
 		if errors.Is(err, repositories.ErrNotFound) {
 			app.errorResponse(w, r, &HTTPError{
 				StatusCode: http.StatusNotFound,
 				Error:      ErrorPayload{Code: "404", Message: err.Error()},
 			})
 		} else {
-			app.serverErrorResponse(w, r, err)
+			app.callerKubernetesErrorResponse(w, r, err)
 		}
 		return
 	}

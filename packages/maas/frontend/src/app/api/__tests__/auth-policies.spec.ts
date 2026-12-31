@@ -117,6 +117,22 @@ describe('getPolicyInfo', () => {
     );
   });
 
+  it('should accept models of which only the name and namespace are known', async () => {
+    const namesOnly = {
+      policy: validPolicy,
+      modelRefs: [
+        {
+          name: 'granite-3-8b-instruct',
+          namespace: 'maas-models',
+          modelRef: { kind: '', name: '' },
+        },
+      ],
+    };
+    mockRestGET.mockResolvedValue({ data: namesOnly });
+
+    await expect(getPolicyInfo('test-policy')({} as never)).resolves.toStrictEqual(namesOnly);
+  });
+
   it('should throw when response data fails validation', async () => {
     mockRestGET.mockResolvedValue({
       data: {

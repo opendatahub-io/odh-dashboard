@@ -283,7 +283,8 @@ func (r *SubscriptionsRepository) GetAuthPoliciesForSubscription(ctx context.Con
 	return []models.MaaSAuthPolicy{*policy}, nil
 }
 
-// GetModelRefSummaries returns MaaSModelRef summaries for the given model refs.
+// GetModelRefSummaries returns MaaSModelRef summaries for the given model refs. A caller who may not list
+// MaaSModelRefs in the whole cluster, such as a tenant admin, gets summaries with only names and namespaces.
 func (r *SubscriptionsRepository) GetModelRefSummaries(ctx context.Context, refs []models.ModelSubscriptionRef) ([]models.MaaSModelRefSummary, error) {
 	r.logger.Debug("Getting model ref summaries")
 
@@ -295,6 +296,14 @@ func (r *SubscriptionsRepository) GetModelRefSummaries(ctx context.Context, refs
 	kubeClient := client.GetDynamicClient()
 
 	allRefs, err := listAllModelRefSummaries(ctx, r.logger, kubeClient)
+	if k8sErrors.IsForbidden(err) {
+		r.logger.Warn("Not allowed to list MaaSModelRefs; returning model names only", slog.Any("error", err))
+		names := make([]models.MaaSModelRefSummary, 0, len(refs))
+		for _, ref := range refs {
+			names = append(names, models.MaaSModelRefSummary{Name: ref.Name, Namespace: ref.Namespace})
+		}
+		return names, nil
+	}
 	if err != nil {
 		return nil, err
 	}
