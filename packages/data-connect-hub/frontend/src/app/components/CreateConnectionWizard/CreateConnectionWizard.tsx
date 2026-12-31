@@ -52,7 +52,7 @@ import { Tearsheet } from '@patternfly/react-component-groups';
 import DashboardModalFooter from '@odh-dashboard/ui-core/components/DashboardModalFooter';
 import { TrackingOutcome } from '@odh-dashboard/analytics/types';
 import { testCredentials } from '~/app/api/dch';
-import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery';
+import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery/ConnectionTypesGallery';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType';
 import PasswordInput from '~/app/components/PasswordInput';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';

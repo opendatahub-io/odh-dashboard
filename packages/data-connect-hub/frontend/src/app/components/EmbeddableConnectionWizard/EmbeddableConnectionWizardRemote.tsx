@@ -5,7 +5,7 @@ import { Tearsheet, TearsheetBody, TearsheetHeader } from '@patternfly/react-com
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
 import { useAccessReview } from '@odh-dashboard/plugin-core/host-api';
 import { createConnection } from '~/app/api/dch';
-import CreateConnectionWizard from '~/app/components/CreateConnectionWizard';
+import CreateConnectionWizard from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import ToastNotifications from '~/app/components/ToastNotifications';
 import { EmbeddedConnectionWizardContext } from '~/app/context/EmbeddedConnectionWizardContext';
 import type {

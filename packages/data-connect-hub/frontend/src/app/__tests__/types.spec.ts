@@ -1,6 +1,6 @@
 import { IdentifiedLabelledToValuedLabelled } from '~/app/types';
 import type { EmbeddableConnectionWizardProps } from '~/types';
-import type { CreateConnectionWizardProps } from '~/app/components/CreateConnectionWizard';
+import type { CreateConnectionWizardProps } from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 
 describe('IdentifiedLabelledToValuedLabelled', () => {
   it('should key the converted option by id and preserve its label', () => {

@@ -90,6 +90,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/namespace'
         - $ref: '#/components/parameters/resolve_connection_types'
+        - $ref: '#/components/parameters/global_connections'
       responses:
         '200':
           $ref: '#/components/responses/ConnectionsResponse'
@@ -1473,6 +1474,15 @@ components:
         $ref: '#/components/schemas/SortOrder'
       in: query
       required: false
+    global_connections:
+      name: global
+      in: query
+      required: false
+      description: Request global connections alongside project connections. Reserved for future BFF support.
+      schema:
+        type: boolean
+        default: false
+      example: true
     resolve_connection_types:
       name: resolve_connection_types
       in: query

@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { mockConnectionType } from '~/__mocks__/mockConnectionType';
-import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery';
+import ConnectionTypesGallery from '~/app/components/ConnectionTypesGallery/ConnectionTypesGallery';
 
 jest.mock('@odh-dashboard/ui-core/components/TruncatedText', () => ({
   __esModule: true,

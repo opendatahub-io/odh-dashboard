@@ -13,7 +13,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import CreateConnectionWizard, {
   arePropertyRowsEqual,
   getPropertyErrors,
-} from '~/app/components/CreateConnectionWizard';
+} from '~/app/components/CreateConnectionWizard/CreateConnectionWizard';
 import { ConnectionTypeInstance } from '~/app/components/ConnectionType.tsx';
 import TrackingProvider from '~/__tests__/unit/testUtils/TrackingProvider';
 import { useConnectionTypes } from '~/app/hooks/useConnectionTypes';
