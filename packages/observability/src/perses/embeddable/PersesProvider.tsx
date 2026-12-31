@@ -20,9 +20,11 @@ import {
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { QueryParamProvider } from 'use-query-params';
 import { ReactRouter6Adapter } from 'use-query-params/adapters/react-router-6';
+import TimeRangeBounds from './TimeRangeBounds';
 import { createPluginLoader } from '../persesPluginsLoader';
 import { OdhDatasourceApi, CachedDatasourceAPI, PERSES_PROXY_BASE_PATH } from '../perses-client';
 import { usePatternFlyTheme } from '../theme';
+import { normalizeTimeRange } from '../../utils/timeRangeBounds';
 
 export { PersesDashboardGate } from './PersesDashboardGate';
 export type { PersesDashboardGateProps } from './PersesDashboardGate';
@@ -56,11 +58,19 @@ export type PersesProviderProps = {
   syncToUrl?: boolean;
   /** Same-origin Perses proxy used for dashboards, datasources, and plugin assets. */
   persesProxyBasePath?: string;
+  /**
+   * Longest absolute time range the backing datasources can answer. Omit for no
+   * limit (Prometheus/Thanos). Set it for Loki-backed dashboards, whose read
+   * ranges are capped by `limits_config.max_query_length`; a longer range is
+   * shortened to this window instead of failing every panel on the page.
+   */
+  maxAbsoluteRange?: DurationString;
   children: React.ReactNode;
 };
 
 type PersesProviderCoreProps = {
   dashboardResource: DashboardResource;
+  maxAbsoluteRange?: DurationString;
   initialTimeRange: TimeRangeValue;
   initialRefreshInterval: DurationString;
   syncToUrl: boolean;
@@ -73,10 +83,19 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
   dashboardResource,
   initialTimeRange,
   initialRefreshInterval,
+  maxAbsoluteRange,
   syncToUrl,
   persesProxyBasePath,
 }) => {
   const { muiTheme, chartsTheme } = usePatternFlyTheme();
+
+  // A range restored from the URL can be longer than the datasource accepts.
+  // Normalize it before it reaches Perses so a saved link cannot break every
+  // panel on the page.
+  const initialNormalization = useMemo(
+    () => normalizeTimeRange(initialTimeRange, { maxAbsoluteRange }),
+    [initialTimeRange, maxAbsoluteRange],
+  );
 
   const datasourceApi = useMemo(
     () => new CachedDatasourceAPI(new OdhDatasourceApi(persesProxyBasePath)),
@@ -122,26 +141,28 @@ const PersesProviderCore: React.FC<PersesProviderCoreProps> = ({
         >
           <PluginRegistry pluginLoader={pluginLoader}>
             <TimeRangeProvider
-              initialTimeRange={initialTimeRange}
+              initialTimeRange={initialNormalization.value}
               initialRefreshInterval={initialRefreshInterval}
             >
-              <VariablesProvider initialVariableDefinitions={dashboardResource.spec.variables}>
-                <DatasourceStoreProvider
-                  dashboardResource={dashboardResource}
-                  datasourceApi={datasourceApi}
-                >
-                  <DataQueriesProvider definitions={[]}>
-                    <DashboardProvider
-                      initialState={{
-                        isEditMode: false,
-                        dashboardResource,
-                      }}
-                    >
-                      {children}
-                    </DashboardProvider>
-                  </DataQueriesProvider>
-                </DatasourceStoreProvider>
-              </VariablesProvider>
+              <TimeRangeBounds maxAbsoluteRange={maxAbsoluteRange}>
+                <VariablesProvider initialVariableDefinitions={dashboardResource.spec.variables}>
+                  <DatasourceStoreProvider
+                    dashboardResource={dashboardResource}
+                    datasourceApi={datasourceApi}
+                  >
+                    <DataQueriesProvider definitions={[]}>
+                      <DashboardProvider
+                        initialState={{
+                          isEditMode: false,
+                          dashboardResource,
+                        }}
+                      >
+                        {children}
+                      </DashboardProvider>
+                    </DataQueriesProvider>
+                  </DatasourceStoreProvider>
+                </VariablesProvider>
+              </TimeRangeBounds>
             </TimeRangeProvider>
           </PluginRegistry>
         </SnackbarProvider>

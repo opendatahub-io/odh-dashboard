@@ -15,6 +15,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { getGenericErrorCode } from '@odh-dashboard/k8s-core/api/errorUtils';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import {
+  LOKI_MAX_QUERY_RANGE,
   PersesDashboard,
   PersesProvider,
   PersesTimeControls,
@@ -185,6 +186,7 @@ const ObservabilityDashboard: React.FC = () => {
       dashboardResource={activeDashboard}
       syncToUrl
       persesProxyBasePath={PERSES_PROXY_BASE_PATH}
+      maxAbsoluteRange={LOKI_MAX_QUERY_RANGE}
     >
       <ApplicationsPage
         title={DASHBOARD_TITLE}
