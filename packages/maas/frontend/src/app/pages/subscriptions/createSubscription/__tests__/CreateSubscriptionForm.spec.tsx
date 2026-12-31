@@ -43,6 +43,7 @@ const externalModel: MaaSModelRefSummary = {
 const renderEditForm = (
   models: MaaSModelRefSummary[],
   availableModels: MaaSModelRefSummary[] = [],
+  responseModelRefs: MaaSModelRefSummary[] = models,
 ) => {
   const save = jest.fn().mockResolvedValue({});
   mockUpdateSubscription.mockReturnValue(save);
@@ -67,7 +68,7 @@ const renderEditForm = (
                 tokenRateLimits: [{ limit: 1000, window: '1h' }],
               })),
             },
-            modelRefs: models,
+            modelRefs: responseModelRefs,
             authPolicies: [],
           }}
         />
@@ -101,6 +102,28 @@ describe('CreateSubscriptionForm', () => {
       {
         name: 'second-model',
         namespace: 'models',
+        tokenRateLimits: [{ limit: 1000, window: '1h' }],
+      },
+    ]);
+  });
+
+  it('should keep a deleted model and the inference priority when the other model is external', async () => {
+    // The response has no summary for a model that was deleted.
+    const deletedModel = { ...unknownModel, name: 'deleted-model' };
+    const save = renderEditForm([deletedModel, externalModel], [], [externalModel]);
+    expect(priorityInput()).toHaveValue(7);
+
+    const request = await saveAndGetRequest(save);
+    expect(request.inferencePriority).toBe(7);
+    expect(request.modelRefs).toStrictEqual([
+      {
+        name: 'deleted-model',
+        namespace: 'models',
+        tokenRateLimits: [{ limit: 1000, window: '1h' }],
+      },
+      {
+        name: 'external-model',
+        namespace: 'other-models',
         tokenRateLimits: [{ limit: 1000, window: '1h' }],
       },
     ]);
