@@ -402,6 +402,15 @@ rules:
       - update
       - patch
       - delete
+  # COO admission checks the write separately from native Perses RBAC.
+  - apiGroups:
+      - authorization.observability.openshift.io
+    resources:
+      - persesdashboards
+    verbs:
+      - create
+      - update
+      - delete
   # CRDs managed by the operator (deploy library lookups + operand CRD deployment)
   - apiGroups:
       - apiextensions.k8s.io
