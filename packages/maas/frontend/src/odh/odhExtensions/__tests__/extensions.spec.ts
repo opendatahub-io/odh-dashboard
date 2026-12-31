@@ -13,6 +13,7 @@ describe('MaaS service templates area extension', () => {
         properties: expect.objectContaining({
           id: 'maasServiceTemplates',
           featureFlags: ['maasServiceTemplates'],
+          devFlags: ['maasServiceTemplates'],
         }),
       }),
     );

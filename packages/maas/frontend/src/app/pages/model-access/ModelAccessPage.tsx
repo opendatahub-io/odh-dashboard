@@ -1,9 +1,12 @@
 import * as React from 'react';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
+import { Tab, Tabs, TabTitleText } from '@patternfly/react-core';
 import { MaaSGovernanceProvider } from '~/app/context/MaaSGovernanceContext';
 import SubscriptionsTab from '~/app/pages/maas-governance/SubscriptionsTab';
 import { CallerOrganizationContext } from '~/app/shared/GroupName';
 import { useCallerOrganization } from '~/app/hooks/useCallerOrganization';
+import useMaaSServiceTemplatesEnabled from '~/app/hooks/useMaaSServiceTemplatesEnabled';
+import ModelAccessTemplatesPage from './ModelAccessTemplatesPage';
 import { getModelAccessSubscriptionViewUrl } from './utils';
 
 /**
@@ -23,24 +26,42 @@ import { getModelAccessSubscriptionViewUrl } from './utils';
  * The tab owns its own loading, error, and empty states. Subscription names link
  * to the read-only subscription overview page (see ModelAccessSubscriptionPage).
  */
-const ModelAccessPageContent: React.FC = () => (
+const ModelAccessPageContent: React.FC<{ templatesEnabled: boolean }> = ({ templatesEnabled }) => (
   <ApplicationsPage
     title="Model access"
-    description="View subscriptions for users in your organization. Subscriptions control which models served via the Model-as-a-Service (MaaS) gateway its members can access, and enforce token limits for each one."
+    description={
+      templatesEnabled
+        ? 'Manage subscriptions that control access to models through the Models-as-a-Service (MaaS) gateway.'
+        : 'View subscriptions for users in your organization. Subscriptions control which models served via the Model-as-a-Service (MaaS) gateway its members can access, and enforce token limits for each one.'
+    }
     loaded
     empty={false}
   >
-    <SubscriptionsTab readOnly getSubscriptionDetailUrl={getModelAccessSubscriptionViewUrl} />
+    {templatesEnabled ? (
+      <Tabs
+        activeKey="subscriptions"
+        aria-label="Model access tabs"
+        inset={{ default: 'insetNone' }}
+      >
+        <Tab eventKey="overview" title={<TabTitleText>Overview</TabTitleText>} isDisabled />
+        <Tab eventKey="subscriptions" title={<TabTitleText>Subscriptions</TabTitleText>}>
+          <ModelAccessTemplatesPage />
+        </Tab>
+      </Tabs>
+    ) : (
+      <SubscriptionsTab readOnly getSubscriptionDetailUrl={getModelAccessSubscriptionViewUrl} />
+    )}
   </ApplicationsPage>
 );
 
 const ModelAccessPage: React.FC = () => {
   // Groups of the caller's organization show by its name (GroupName).
   const [organization] = useCallerOrganization();
+  const templatesEnabled = useMaaSServiceTemplatesEnabled();
   return (
     <CallerOrganizationContext.Provider value={organization}>
       <MaaSGovernanceProvider subscriptionsEndpoint="admin-subscriptions" subscriptionsOnly>
-        <ModelAccessPageContent />
+        <ModelAccessPageContent templatesEnabled={templatesEnabled} />
       </MaaSGovernanceProvider>
     </CallerOrganizationContext.Provider>
   );

@@ -10,6 +10,12 @@ import SubscriptionsTab from '~/app/pages/maas-governance/SubscriptionsTab';
 import { MaaSGovernanceProvider } from '~/app/context/MaaSGovernanceContext';
 import type { MaaSSubscription } from '~/app/types/subscriptions';
 import type { MaaSWhoAmI } from '~/app/types/whoami';
+import useMaaSServiceTemplatesEnabled from '~/app/hooks/useMaaSServiceTemplatesEnabled';
+
+jest.mock('~/app/hooks/useMaaSServiceTemplatesEnabled', () => ({
+  __esModule: true,
+  default: jest.fn(),
+}));
 
 jest.mock('mod-arch-core', () => ({
   ...jest.requireActual('mod-arch-core'),
@@ -43,6 +49,7 @@ jest.mock('@odh-dashboard/internal/components/table/TableRowTitleDescription', (
 }));
 
 const mockRestGET = jest.mocked(restGET);
+const mockServiceTemplatesEnabled = jest.mocked(useMaaSServiceTemplatesEnabled);
 
 // whoami for a caller without an organization: groups show as they are. The organization's
 // tests pass organizationWhoAmI instead.
@@ -146,7 +153,47 @@ const filterBySubscriptionText = async (
 describe('ModelAccessPage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockServiceTemplatesEnabled.mockReturnValue(false);
     mockAPI([subscription()]);
+  });
+
+  it('uses the organization template view only when the feature flag is enabled', async () => {
+    mockServiceTemplatesEnabled.mockReturnValue(true);
+    mockRestGET.mockImplementation((_host: string, path: string) => {
+      if (path.endsWith('/whoami')) {
+        return Promise.resolve({ data: whoAmI });
+      }
+      if (path.endsWith('/organization-service-templates')) {
+        return Promise.resolve({
+          data: [
+            {
+              id: 'flan-basic',
+              displayName: 'Flan Basic',
+              models: [{ name: 'flan-t5-small', namespace: 'maas-models' }],
+              createdAt: '2026-12-01T10:00:00Z',
+              updatedAt: '2026-12-01T10:00:00Z',
+              status: 'Disabled',
+              groups: [],
+              hasOtherSubscription: false,
+            },
+          ],
+        });
+      }
+      return Promise.resolve({ data: [subscription()] });
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('available-subscriptions-table')).toHaveTextContent(
+      'Flan Basic',
+    );
+    expect(screen.getByRole('tab', { name: 'Overview' })).toBeDisabled();
+    expect(screen.getByRole('tab', { name: 'Subscriptions' })).toHaveAttribute(
+      'aria-selected',
+      'true',
+    );
+    expect(screen.getByTestId('enabled-subscriptions-table')).toHaveTextContent('Premium Team');
+    expect(screen.queryByTestId('subscriptions-table')).not.toBeInTheDocument();
   });
 
   it('should render admin-subscriptions data in the real read-only table', async () => {
