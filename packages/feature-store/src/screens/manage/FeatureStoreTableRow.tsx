@@ -221,7 +221,7 @@ const FeatureStoreTableRow: React.FC<FeatureStoreTableRowProps> = ({
         <Td dataLabel="Status" data-testid="feature-store-status">
           {phaseLabel(resolveEffectivePhase(fs.status?.phase, fs.status?.conditions))}
         </Td>
-        <Td dataLabel="Version">{fs.status?.feastVersion ?? '-'}</Td>
+        <Td dataLabel="Feature Store Version">{fs.status?.feastVersion ?? '-'}</Td>
         <Td dataLabel="Created">
           {fs.metadata.creationTimestamp
             ? new Date(fs.metadata.creationTimestamp).toLocaleString('en-US', {

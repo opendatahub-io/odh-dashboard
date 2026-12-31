@@ -56,7 +56,7 @@ const columns: SortableData<FeatureStoreKind>[] = [
   },
   {
     field: 'feastVersion',
-    label: 'Version',
+    label: 'Feature Store Version',
     width: 10,
     sortable: (a, b) =>
       (a.status?.feastVersion ?? '').localeCompare(b.status?.feastVersion ?? '', undefined, {
