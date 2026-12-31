@@ -152,7 +152,9 @@ describe('DeploymentStatusModal', () => {
 
     render(<DeploymentStatusModal deployment={deployment} onClose={jest.fn()} />);
 
-    expect(screen.getByText('Test Model')).toBeInTheDocument();
+    const header = screen.getByTestId('deployment-status-modal-header');
+    expect(within(header).getByText('Test Model')).toBeInTheDocument();
+    expect(within(header).queryByText('Model deployment status')).not.toBeInTheDocument();
     expect(screen.getByText('Deployment requested')).toBeInTheDocument();
   });
 
@@ -385,6 +387,9 @@ describe('DeploymentStatusModal', () => {
     const alert = screen.getByTestId('deployment-status-kueue-alert');
     expect(alert).toHaveTextContent('Queued: Waiting for quota in constrained-queue');
     expect(alert).toHaveTextContent('2nd in constrained-queue');
+    expect(screen.getByTestId('deployment-status-modal-header')).toHaveTextContent(
+      'Model deployment status',
+    );
     expect(
       alert.compareDocumentPosition(screen.getByTestId('deployment-status-tabs')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
@@ -434,6 +439,7 @@ describe('DeploymentStatusModal', () => {
 
     expect(screen.getByText(statusLabel)).toBeInTheDocument();
     expect(screen.queryByTestId('deployment-status-kueue-alert')).not.toBeInTheDocument();
+    expect(screen.queryByText('Model deployment status')).not.toBeInTheDocument();
   });
 
   it.each([
@@ -458,6 +464,7 @@ describe('DeploymentStatusModal', () => {
       'Kueue has admitted this job, looking for available resources to start.',
     );
     expect(alert).not.toHaveTextContent('in constrained-queue');
+    expect(screen.getByText('Model deployment status')).toBeInTheDocument();
   });
 
   it('should not show the starting message for a ready deployment', () => {

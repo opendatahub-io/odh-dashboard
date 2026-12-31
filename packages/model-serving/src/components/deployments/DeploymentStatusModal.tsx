@@ -260,10 +260,9 @@ const DeploymentProgressDisclaimer: React.FC = () => (
   </HelperText>
 );
 
-const DeploymentKueueAlert: React.FC<{
-  deploymentStatus?: DeploymentStatus | null;
-  localQueueName?: string;
-}> = ({ deploymentStatus, localQueueName }) => {
+const getKueueAlertStatus = (
+  deploymentStatus?: DeploymentStatus | null,
+): DeploymentStatus['kueueStatus'] => {
   const kueueStatus = deploymentStatus?.kueueStatus;
   if (
     !kueueStatus ||
@@ -274,9 +273,15 @@ const DeploymentKueueAlert: React.FC<{
     (kueueStatus.status === KueueWorkloadStatus.Admitted &&
       !isModelDeploymentStarting(deploymentStatus.state, deploymentStatus.stoppedStates))
   ) {
-    return null;
+    return undefined;
   }
+  return kueueStatus;
+};
 
+const DeploymentKueueAlert: React.FC<{
+  kueueStatus: NonNullable<DeploymentStatus['kueueStatus']>;
+  localQueueName?: string;
+}> = ({ kueueStatus, localQueueName }) => {
   const { status, message, queueName } = kueueStatus;
   const title =
     status === KueueWorkloadStatus.Admitted
@@ -339,6 +344,8 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
   const showResourcesTab = Boolean(
     isKueueFeatureEnabled && isProjectKueueEnabled && canViewClusterQueue,
   );
+
+  const kueueAlertStatus = getKueueAlertStatus(deployment.status);
 
   const showLogsTab = deployment.podDiscovery !== undefined;
   const logsIdentity = JSON.stringify([
@@ -445,14 +452,13 @@ const DeploymentStatusModal: React.FC<DeploymentStatusModalProps> = ({
             </FlexItem>
           </Flex>
         }
-        description="Model deployment status"
+        description={kueueAlertStatus ? 'Model deployment status' : undefined}
       />
       <ModalBody>
         <Stack hasGutter>
-          <DeploymentKueueAlert
-            deploymentStatus={deployment.status}
-            localQueueName={localQueueName}
-          />
+          {kueueAlertStatus && (
+            <DeploymentKueueAlert kueueStatus={kueueAlertStatus} localQueueName={localQueueName} />
+          )}
           <StackItem>
             <Tabs
               activeKey={activeTab}
