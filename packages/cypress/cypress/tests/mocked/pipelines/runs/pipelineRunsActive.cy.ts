@@ -22,10 +22,12 @@ import {
   archiveRunModal,
   bulkArchiveRunModal,
   duplicateRunPage,
+  pipelineRunDetails,
 } from '../../../../pages/pipelines';
 import { verifyRelativeURL } from '../../../../utils/url';
 import { be } from '../../../../utils/should';
 import { tablePagination } from '../../../../pages/components/Pagination';
+import { toastNotifications } from '../../../../pages/components/ToastNotifications';
 import {
   interceptDSPAMlflowIntegration,
   interceptMlflowStatus,
@@ -164,6 +166,73 @@ describe('Pipeline runs - Active runs', () => {
       });
 
       // CONVERTED to Jest: PipelineRunTable.spec.tsx
+
+      describe('Retry from row kebab', () => {
+        const failedRun = buildMockRunKF({
+          ...mockActiveRuns[0],
+          state: RuntimeStateKF.FAILED,
+        });
+
+        beforeEach(() => {
+          activeRunsTable.mockGetActiveRuns([failedRun], projectName);
+        });
+
+        it('retries a failed run and refreshes its status', () => {
+          pipelineRunDetails.mockRetryRun(failedRun.run_id, projectName).as('retryRun');
+          pipelineRunsGlobal.visit(projectName, 'active');
+          const row = activeRunsTable.getRowByName(failedRun.display_name);
+          row.findStatus().should('contain.text', runtimeStateLabels[RuntimeStateKF.FAILED]);
+
+          activeRunsTable
+            .mockGetActiveRuns(
+              [buildMockRunKF({ ...failedRun, state: RuntimeStateKF.RUNNING })],
+              projectName,
+            )
+            .as('refreshedActiveRuns');
+          row.findKebabAction('Retry').click();
+
+          cy.wait('@retryRun').its('response.statusCode').should('eq', 200);
+          toastNotifications
+            .findToastNotification(0)
+            .should('contain.text', `${failedRun.display_name} pipeline run retried successfully`);
+          cy.wait('@refreshedActiveRuns');
+          row.findStatus().should('contain.text', runtimeStateLabels[RuntimeStateKF.RUNNING]);
+        });
+
+        it('shows an error notification when retry fails', () => {
+          cy.interceptOdh(
+            'POST /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/runs/:runId',
+            {
+              path: {
+                namespace: projectName,
+                serviceName: 'dspa',
+                runId: `${failedRun.run_id}:retry`,
+              },
+            },
+            (req) => {
+              req.reply({
+                statusCode: 200,
+                body: {
+                  error: 'Internal server error',
+                  code: 500,
+                  message: 'Internal server error',
+                },
+              });
+            },
+          ).as('retryRun');
+          pipelineRunsGlobal.visit(projectName, 'active');
+          activeRunsTable.getRowByName(failedRun.display_name).findKebabAction('Retry').click();
+
+          cy.wait('@retryRun');
+          toastNotifications
+            .findToastNotification(0)
+            .should('contain.text', `Unable to retry ${failedRun.display_name} pipeline run`);
+          activeRunsTable
+            .getRowByName(failedRun.display_name)
+            .findStatus()
+            .should('contain.text', runtimeStateLabels[RuntimeStateKF.FAILED]);
+        });
+      });
 
       it('archive a single run', () => {
         pipelineRunsGlobal.visit(projectName, 'active');
