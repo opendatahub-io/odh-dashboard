@@ -112,7 +112,6 @@ spec:
             limits:
               cpu: 100m
               memory: 192Mi
-              ephemeral-storage: 10Mi
           ports:
             - containerPort: 8743
               name: autorag-ui
