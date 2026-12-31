@@ -2,6 +2,7 @@ import axios from '@odh-dashboard/ui-core/utilities/axios';
 import { mockBrandingSettings } from '#~/__mocks__/mockBrandingSettings';
 import {
   BrandingApiError,
+  getBrandingFileUrl,
   getBrandingSettings,
   resetBrandingSettings,
   saveBrandingSettings,
@@ -22,6 +23,12 @@ const httpError = (status: number, data?: unknown) =>
 
 const NO_ANSWER = 'The server did not answer. Try again.';
 const NOT_PROCESSED = 'The server could not process the request.';
+
+describe('getBrandingFileUrl', () => {
+  it('should give a changed file a new address', () => {
+    expect(getBrandingFileUrl('logoDark', 'abc')).toBe(`${URL}/files/logoDark?v=abc`);
+  });
+});
 
 describe('getBrandingSettings', () => {
   it('should return the settings', async () => {

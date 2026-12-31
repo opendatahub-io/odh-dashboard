@@ -9,8 +9,38 @@ export type BrandingSlot =
   | 'portalLogoDark'
   | 'portalFavicon';
 
+export type BrandingSectionId = 'dashboard' | 'portal';
+
+/** A file picked on the page and not saved yet. */
+export type BrandingChosenFile = {
+  file: File;
+  /** The check runs; until it is done, the page must not draw the file. */
+  isChecking: boolean;
+  /** Why the file cannot be used. */
+  problem?: string;
+  /** The stored file was removed before this one was picked. */
+  isStoredRemoved: boolean;
+};
+
+/** What a save does to a slot; a slot without an edit keeps its stored file. */
+export type BrandingFileEdit = 'remove' | BrandingChosenFile;
+
+/** The file fields as they are on the page. */
+export type BrandingFilesState = {
+  edits: Partial<Record<BrandingSlot, BrandingFileEdit>>;
+  /** Whether a section shows "Dual"; no setting stores this choice. */
+  isDual: Record<BrandingSectionId, boolean>;
+};
+
+/** The file parts of a save. */
+export type BrandingFileChanges = {
+  uploads: { slot: BrandingSlot; file: File }[];
+  removes: BrandingSlot[];
+};
+
 export type BrandingFile = {
   key: string;
+  /** Can end in a parameter, such as `image/svg+xml; charset=utf-8`. */
   contentType: string;
   size: number;
   sha256: string;
@@ -40,8 +70,8 @@ export type BrandingFormErrors = Partial<Record<BrandingTextField, string>>;
 
 /** A refused request, in words for the page. */
 export type BrandingRefusal = {
-  /** The field the refusal is about; unset when it names none, or one the page does not show. */
-  field?: BrandingTextField;
+  /** The field the refusal is about; unset when it names none. */
+  field?: BrandingTextField | BrandingSlot;
   message: string;
   /** The stored values changed since they were loaded. */
   isConflict: boolean;

@@ -428,8 +428,7 @@ decision goes the other way.
   proxy timeout.
 - Detection that the brand changed elsewhere, on the page: built only if the status model keeps
   refreshes. The conflict path is required either way.
-- A warning for a very wide logo on the page: not built yet; comes with the logo fields (RHAI-151233) if UX
-  keeps it.
+- A warning for a very wide logo on the page: not built; UX has not decided if the page needs one.
 - Polling instead of a watch. Built now: a metadata read every 5 s, which needs only `get`. To revisit
   once core-bff is the only dashboard backend: a watch on the one ConfigMap. It needs `list` and `watch`
   on that name (RBAC allows them by `resourceNames` only when the request selects `metadata.name`), so

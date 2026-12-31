@@ -1,0 +1,33 @@
+// The bar has the same color in every theme: it shows a logo on the background it is made for.
+// PatternFly has no surface that keeps its color, so the bar takes palette colors.
+.odh-branding-preview {
+  --odh-branding-preview--BackgroundColor: var(--pf-t--color--gray--10);
+
+  padding: var(--pf-t--global--spacer--md);
+  background-color: var(--odh-branding-preview--BackgroundColor);
+  border: var(--pf-t--global--border--width--regular) solid
+    var(--pf-t--global--border--color--default);
+  border-radius: var(--pf-t--global--border--radius--medium);
+
+  &.m-dark {
+    --odh-branding-preview--BackgroundColor: var(--pf-t--color--gray--90);
+  }
+
+  // The size of a logo in the masthead. The height is fixed, because an SVG file often has no size
+  // of its own, and the text below the bar would then move over it.
+  &__logo {
+    display: block;
+    height: 36px;
+    max-width: min(189px, 100%);
+    object-fit: contain;
+    object-position: left;
+  }
+
+  // The size of an icon in a browser tab.
+  &__icon {
+    display: block;
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+  }
+}

@@ -7,6 +7,7 @@ import {
   BRANDING_TEXT_FIELDS,
 } from './const';
 import type {
+  BrandingFileChanges,
   BrandingFormErrors,
   BrandingFormValues,
   BrandingRefusal,
@@ -76,8 +77,8 @@ const toSentence = (text: string): string => {
   return /[.!?]$/.test(sentence) ? sentence : `${sentence}.`;
 };
 
-const withLabel = (field: BrandingTextField | BrandingSlot, reason: string): string =>
-  toSentence(`${BRANDING_FIELD_LABELS[field]}${reason.startsWith('must ') ? '' : ':'} ${reason}`);
+export const withLabel = (label: string, reason: string): string =>
+  toSentence(`${label}${reason.startsWith('must ') ? '' : ':'} ${reason}`);
 
 const isBrandingField = (name: string): name is BrandingTextField | BrandingSlot =>
   Object.hasOwn(BRANDING_FIELD_LABELS, name);
@@ -87,16 +88,27 @@ const isTextField = (name: string): name is BrandingTextField =>
 
 /**
  * A failed request in words for the page. core-bff starts a message about a field with its API name,
- * such as `logoLight: `; the page shows the label instead.
+ * such as `logoLight: `; the page shows the label instead. `getFileLabel` gives the label
+ * of an upload.
  */
-export const toBrandingRefusal = (error: unknown): BrandingRefusal => {
+export const toBrandingRefusal = (
+  error: unknown,
+  getFileLabel = (slot: BrandingSlot): string => BRANDING_FIELD_LABELS[slot],
+): BrandingRefusal => {
   const message = error instanceof Error ? error.message : String(error);
   const status = error instanceof BrandingApiError ? error.status : undefined;
   const [, name = '', reason = ''] = /^([A-Za-z]+): ([\s\S]+)$/.exec(message) ?? [];
+  const isConflict = status === 409;
+  if (!isBrandingField(name)) {
+    return { message: toSentence(message), isConflict };
+  }
   return {
-    ...(status === 400 && isTextField(name) ? { field: name } : {}),
-    message: isBrandingField(name) ? withLabel(name, reason) : toSentence(message),
-    isConflict: status === 409,
+    ...(status === 400 ? { field: name } : {}),
+    message: withLabel(
+      isTextField(name) ? BRANDING_FIELD_LABELS[name] : getFileLabel(name),
+      reason,
+    ),
+    isConflict,
   };
 };
 
@@ -105,7 +117,7 @@ export const validateBrandingForm = (values: BrandingFormValues): BrandingFormEr
   BRANDING_TEXT_FIELDS.forEach((field) => {
     const reason = field === 'aboutText' ? checkAboutText(values[field]) : checkName(values[field]);
     if (reason) {
-      errors[field] = withLabel(field, reason);
+      errors[field] = withLabel(BRANDING_FIELD_LABELS[field], reason);
     }
   });
   return errors;
@@ -151,13 +163,20 @@ export const hasStoredBranding = (stored: BrandingSettings): boolean =>
 export const getPortalNamePlaceholder = (values: BrandingFormValues): string =>
   trimName(values.productName) || PRODUCT_IDENTITY_NAME;
 
-/** The form of a save: every text setting, and no file part, which keeps the stored files. */
-export const buildBrandingFormData = (values: BrandingFormValues): FormData => {
+/** The form of a save: every text setting, and the changed files. A slot it does not name keeps its file. */
+export const buildBrandingFormData = (
+  values: BrandingFormValues,
+  { uploads, removes }: BrandingFileChanges,
+): FormData => {
   const formData = new FormData();
   BRANDING_TEXT_FIELDS.forEach((field) =>
     formData.append(field, normalizeValue(field, values[field])),
   );
+  uploads.forEach(({ slot, file }) => formData.append(slot, file));
+  removes.forEach((slot) => formData.append('remove', slot));
   return formData;
 };
 
-export const getBrandingFieldId = (field: BrandingTextField): string => `branding-${field}`;
+/** The element that takes focus: the text box, or the file name PatternFly's FileUpload shows. */
+export const getBrandingFieldId = (field: BrandingTextField | BrandingSlot): string =>
+  isTextField(field) ? `branding-${field}` : `branding-${field}-filename`;
