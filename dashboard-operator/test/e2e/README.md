@@ -306,14 +306,18 @@ component registry should set it explicitly as the smoke quality gate.
   `go.sum`, `Dockerfile.e2e`, `Dockerfile.e2e.dockerignore`, or the PipelineRun
   itself. `odh-stable` is the fallback the runner uses when a PR has no `pr-<N>`
   tag.
-- **Cluster + test run** — the existing early-gate PipelineRuns are triggered by
-  two **separate** PR comments, both gated by the `early-gate` label. Run them in
-  order — the build must complete before the test run:
+- **Cluster + test run** — early-gate is opt-in per PR: nothing runs until a
+  maintainer comments on the PR. The `*-pull-request.yaml` builds set
+  `enable-early-gate-testing: "false"`, so they don't post `/early-gate-build`
+  on every PR. The early-gate PipelineRuns use Pipelines as Code `on-comment`
+  triggers (CEL is not evaluated for comment events):
     1. `/early-gate` (or `/early-gate-build`) triggers
        `.tekton/early-gate-ci-build.yaml`, which hands off to the
-       odh-konflux-central `early-gate-component-pipeline.yaml`.
+       odh-konflux-central `early-gate-component-pipeline.yaml`. It sets
+       `enable-early-gate-testing: "true"`, so a green build chains the test run.
     2. `/early-gate-test` triggers `.tekton/early-gate-ci-test.yaml`, which hands
-       off to the odh-konflux-central `early-gate-test-pipeline.yaml`.
+       off to the odh-konflux-central `early-gate-test-pipeline.yaml`. Use it to
+       re-run the tests once a build has completed.
 
   Together these provision a ROSA HCP cluster via Jenkins and invoke shiftleft.
   The **component** pipeline (not the operator/OLM pipeline) is correct here
