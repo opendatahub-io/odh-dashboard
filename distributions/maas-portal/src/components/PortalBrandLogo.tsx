@@ -25,6 +25,7 @@ const PortalBrandLogo: React.FC = () => {
       className="maas-portal__brand-logo"
       data-testid="masthead-brand-logo"
       src={logo}
+      heights={{ default: '36px' }}
       onError={() => setFailedLogos((prev) => [...prev, logo])}
       alt={PAGE_BRANDING?.logoAltText ?? ODH_PRODUCT_NAME}
     />

@@ -60,13 +60,18 @@ describe('MaaS portal masthead brand', () => {
   });
 
   it('never shows the default logo first on a page with a brand logo', () => {
+    // By address, because the default logo can carry the brand's name as its alt text.
     const shownLogos = new Set<string | null>();
     cy.on('window:before:load', (win) => {
       new win.MutationObserver(() =>
         win.document
           .querySelectorAll('[data-testid="masthead-logo"] img')
-          .forEach((logo) => shownLogos.add(logo.getAttribute('alt'))),
-      ).observe(win.document, { childList: true, subtree: true });
+          .forEach((logo) => shownLogos.add(logo.getAttribute('src'))),
+      ).observe(win.document, {
+        childList: true,
+        subtree: true,
+        attributeFilter: ['src'],
+      });
     });
     interceptPageBranding({ appName: 'Acme Models', logoLight }, portalPath());
     portal.visit();
@@ -74,7 +79,7 @@ describe('MaaS portal masthead brand', () => {
     portal
       .findMastheadImage('Acme Models')
       .should(shouldBeLoaded)
-      .then(() => expect([...shownLogos]).to.deep.equal(['Acme Models']));
+      .then(() => expect([...shownLogos]).to.deep.equal([logoLight]));
   });
 
   [
