@@ -10,7 +10,7 @@
 
 ## Design Intent
 
-- **BFF**: Authenticates; resolves current user (Kubernetes RBAC or forwarded token in federated mode); proxies upstream MaaS REST API (`MAAS_API_URL`); reads Kubernetes for `MaaSSubscription`, `MaaSAuthPolicy`, `MaaSModelRef`, OpenShift `Group`, and core `Namespace`.
+- **BFF**: Authenticates; resolves current user (Kubernetes RBAC or forwarded token in federated mode); proxies upstream MaaS REST API (`MAAS_API_URL`); reads Kubernetes for `MaaSSubscription`, `MaaSAuthPolicy`, `MaaSModelRef`, OpenShift `Group`, and core `Namespace`; reads `AITenant` with its own service account, only to find the namespace of a selected tenant when tenant discovery does not send one.
 - **MaaS Portal usage dashboards**: The BFF uses the shared `/whoami` calculation, including its subscription fallback, and its usage dashboard repository returns an allowlist of Perses definitions through `/api/v1/usage-dashboards`. The portal-specific authorization and namespaced RBAC flow is documented in the [MaaS Portal guide](../../../docs/maas-portal.md#observability).
 - **Local dev without cluster**: `cmd/main.go` supports `--mock-k8s-client` and `--mock-http-client`; `GET /healthcheck` for probes and contract tests.
 - **Federated mode**:
@@ -33,7 +33,7 @@
 | Dependency | Type | Details |
 |-----------|------|---------|
 | `packages/gen-ai` | Package | Chat uses MaaS endpoints and API tokens |
-| Kubernetes | Kubernetes API | `MaaSSubscription`, `MaaSAuthPolicy`, `MaaSModelRef`; OpenShift `Group` (subscription form); core `Namespace` (namespace picker) |
+| Kubernetes | Kubernetes API | `MaaSSubscription`, `MaaSAuthPolicy`, `MaaSModelRef`; OpenShift `Group` (subscription form); core `Namespace` (namespace picker); `AITenant` (service account; namespace of a selected tenant when tenant discovery does not send one) |
 | External LLM providers | HTTP | OpenAI-compatible traffic via configured upstream URL |
 | Main ODH Dashboard | Host application | Federated load via remote `maas` |
 
