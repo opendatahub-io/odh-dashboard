@@ -62,6 +62,14 @@ var governanceTestRoutes = []governanceTestRoute{
 	{http.MethodGet, "/api/v1/yaml", "/api/v1/yaml?name=shared&type=authorizationpolicy", "", http.StatusOK},
 }
 
+// tenantWrapperTestRoutes are one read and one write, enough for tests of the tenant wrapper itself. Tests of
+// what each route does on its own, such as registering the wrapper, use governanceTestRoutes.
+var tenantWrapperTestRoutes = []governanceTestRoute{
+	{http.MethodGet, "/api/v1/subscription-info/{name}", "/api/v1/subscription-info/shared", "", http.StatusOK},
+	{http.MethodPut, "/api/v1/update-policy/{name}", "/api/v1/update-policy/shared",
+		`{"data":{"subjects":{"groups":[{"name":"users"}]},"modelRefs":[{"name":"model","namespace":"models"}]}}`, http.StatusOK},
+}
+
 // fakeCallerFactory gives every request a client that stands for the caller's token.
 type fakeCallerFactory struct {
 	kubernetes.KubernetesClientFactory
@@ -236,7 +244,7 @@ func TestGovernanceRoutesUseTheNamespaceOfTheTenant(t *testing.T) {
 // One BFF serves all tenants, so no request may leave its namespace behind for the next one.
 func TestGovernanceRoutesKeepSeveralTenantsApart(t *testing.T) {
 	const otherTenantName, otherTenantNamespace = "sales", "ai-tenant-sales"
-	for _, route := range governanceTestRoutes {
+	for _, route := range tenantWrapperTestRoutes {
 		t.Run(route.method+" "+route.url, func(t *testing.T) {
 			env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, testAITenant(testTenantNamespace))
 			cache, _ := newGatewayTestTenantCache([]models.TenantInfo{
@@ -267,7 +275,7 @@ func TestGovernanceRoutesKeepSeveralTenantsApart(t *testing.T) {
 
 // With internal authentication every caller shares the BFF's credentials, so the header is refused.
 func TestGovernanceRoutesWithInternalAuthentication(t *testing.T) {
-	for _, route := range governanceTestRoutes {
+	for _, route := range tenantWrapperTestRoutes {
 		t.Run(route.method+" "+route.url, func(t *testing.T) {
 			env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, testAITenant(testTenantNamespace))
 			env.app.config.AuthMethod = config.AuthMethodInternal
@@ -308,7 +316,7 @@ func TestGovernanceRoutesNeverFallBackToTheDefaultNamespace(t *testing.T) {
 		{"read fails", []string{testTenantName}, nil, errors.New("connection refused"), http.StatusServiceUnavailable, "tenant_lookup_unavailable"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			for _, route := range governanceTestRoutes {
+			for _, route := range tenantWrapperTestRoutes {
 				env := newTenantNamespaceTestEnv(t, models.TenantInfo{Name: testTenantName}, test.aiTenants...)
 				if test.readErr != nil {
 					env.serviceAccount.PrependReactor("get", "aitenants", func(k8stesting.Action) (bool, runtime.Object, error) {
