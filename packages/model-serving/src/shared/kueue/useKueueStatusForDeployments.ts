@@ -1,16 +1,13 @@
 import * as React from 'react';
 import type { K8sAPIOptions, ProjectKind } from '@odh-dashboard/k8s-core';
 import type { KueueWorkloadStatusWithMessage } from '@odh-dashboard/k8s-core/kueue/types';
-import {
-  aggregateKueueStatusForModel,
-  KUEUE_QUEUE_LABEL,
-} from '@odh-dashboard/k8s-core/kueue/workloadStatus';
+import { KUEUE_QUEUE_LABEL } from '@odh-dashboard/k8s-core/kueue/workloadStatus';
 import { useKueueConfiguration } from '@odh-dashboard/hardware-profiles/shared/kueueUtils';
 import { buildModelDeploymentKey } from '@odh-dashboard/model-serving/shared/utils/deploymentKey';
 import type { InferenceServiceKind } from '@odh-dashboard/model-serving/shared';
 import {
   buildWorkloadMapForDeployments,
-  countActiveModelDeploymentPods,
+  assembleKueueStatusForDeployment,
   useWatchWorkloads,
   useWatchISPods,
   useWatchLLMISPods,
@@ -109,18 +106,13 @@ export const useKueueStatusForDeployments = (
       // Mirrors useKueueStatusForNotebooks: no matching Workload CR → null, full stop. No
       // queueName-based fallback — the queue label stays on the IS/LLMIS even while stopped, so
       // guessing a status here (e.g. "Queued") from label presence alone is unreliable.
-      const aggregated = aggregateKueueStatusForModel(isWorkloads, {
-        activePodCount: countActiveModelDeploymentPods(deploymentKey, allPods),
-      });
-      if (!aggregated) {
-        statusMap[deploymentKey] = null;
-        continue;
-      }
       const is = isByKey.get(deploymentKey);
-      statusMap[deploymentKey] = {
-        ...aggregated, // includes workloadName from the winning Workload
-        queueName: is?.metadata.labels?.[KUEUE_QUEUE_LABEL],
-      };
+      statusMap[deploymentKey] = assembleKueueStatusForDeployment(
+        deploymentKey,
+        isWorkloads,
+        allPods,
+        is?.metadata.labels?.[KUEUE_QUEUE_LABEL],
+      );
     }
 
     return statusMap;

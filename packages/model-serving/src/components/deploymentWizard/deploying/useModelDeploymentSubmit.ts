@@ -17,6 +17,7 @@ import { InitialWizardFormData } from '../../../shared/types/form-data';
 import { WizardFormState } from '../useDeploymentWizardReducer';
 import { ModelDeploymentWizardViewMode } from '../ModelDeploymentWizard';
 import { ExternalDataMap, isExternalDataReady } from '../ExternalDataLoader';
+import { useModelDeploymentNotification } from '../../../concepts/useModelDeploymentNotification';
 import { useModelDeployedTracking } from '../../../shared/tracking/useModelDeployedTracking';
 
 /**
@@ -64,7 +65,17 @@ export const useModelDeploymentSubmit = (
   const { runPreDeploy, preDeployExtensionsLoaded } = useWizardFieldPreDeploy(formState);
   const { runPostDeploy, postDeployExtensionsLoaded } = useWizardFieldPostDeploy(formState);
 
+  const {
+    watchDeployment,
+    loaded: notificationLoaded,
+    kueueEnabled,
+  } = useModelDeploymentNotification(
+    existingDeployment,
+    formState.project.projectName || resources.model?.metadata.namespace,
+  );
+
   const isReadinessLoading =
+    !notificationLoaded ||
     !deployMethodLoaded ||
     !applyExtensionsLoaded ||
     !preDeployExtensionsLoaded ||
@@ -130,7 +141,7 @@ export const useModelDeploymentSubmit = (
         const shouldCreateConnection =
           viewMode !== 'yaml-edit' || yamlConnectionSecret !== undefined;
 
-        await deployModel(
+        const deployed = await deployModel(
           formState,
           externalData,
           secretOps,
@@ -147,6 +158,8 @@ export const useModelDeploymentSubmit = (
           runPostDeploy,
           { shouldCreateConnection },
         );
+
+        if (kueueEnabled) watchDeployment(deployed);
 
         try {
           await fireModelDeployedTracking('submit', true);
@@ -184,6 +197,8 @@ export const useModelDeploymentSubmit = (
       runPreDeploy,
       runPostDeploy,
       exitWizardOnSubmit,
+      watchDeployment,
+      kueueEnabled,
       fireModelDeployedTracking,
     ],
   );

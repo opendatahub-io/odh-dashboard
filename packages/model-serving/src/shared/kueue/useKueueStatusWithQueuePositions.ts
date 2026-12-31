@@ -21,7 +21,7 @@ export const useKueueStatusWithQueuePositions = (
   project: ProjectKind | undefined,
   llmInferenceServices: NamedModelResource[] = [],
   opts?: K8sAPIOptions,
-): Omit<KueueStatusForDeploymentsResult, 'error'> => {
+): KueueStatusForDeploymentsResult => {
   const { isKueueFeatureEnabled, isProjectKueueEnabled } = useKueueConfiguration(project);
   const useKueue = Boolean(isKueueFeatureEnabled && isProjectKueueEnabled);
   const namespace = project == null ? undefined : project.metadata.name;
@@ -62,5 +62,6 @@ export const useKueueStatusWithQueuePositions = (
   return {
     kueueStatusByDeploymentKey,
     isLoading: !error && isLoading,
+    error,
   };
 };

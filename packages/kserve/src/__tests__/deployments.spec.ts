@@ -6,8 +6,18 @@ import { mockInferenceServiceK8sResource } from '@odh-dashboard/model-serving/__
 import { mockServingRuntimeK8sResource } from '@odh-dashboard/model-serving/__mocks__/mockServingRuntimeK8sResource';
 import { mockProjectK8sResource } from '@odh-dashboard/k8s-core/__mocks__/mockProjectK8sResource';
 import type { KServeDeployment } from '../types';
-import { useWatchDeployments } from '../deployments';
+import { fetchDeploymentStatus, useWatchDeployments } from '../deployments';
 import * as watchModule from '../api/watch';
+
+jest.mock('@odh-dashboard/internal/api/index', () => ({
+  ...jest.requireActual('@odh-dashboard/internal/api/index'),
+  getInferenceService: jest.fn(),
+  getInferenceServicePods: jest.fn(),
+}));
+jest.mock('@odh-dashboard/model-serving/shared/kueue/workloads', () => ({
+  ...jest.requireActual('@odh-dashboard/model-serving/shared/kueue/workloads'),
+  resolveKueueStatusForInferenceService: jest.fn(),
+}));
 
 // Mock the watch module
 jest.mock('../api/watch');
@@ -31,6 +41,13 @@ const mockUseWatchDeploymentPods = watchModule.useWatchDeploymentPods as jest.Mo
 const mockUseKueueStatusWithQueuePositions = jest.requireMock(
   '@odh-dashboard/model-serving/shared/kueue/useKueueStatusWithQueuePositions',
 ).useKueueStatusWithQueuePositions as jest.Mock;
+const mockGetInferenceService = jest.requireMock('@odh-dashboard/internal/api/index')
+  .getInferenceService as jest.Mock;
+const mockGetInferenceServicePods = jest.requireMock('@odh-dashboard/internal/api/index')
+  .getInferenceServicePods as jest.Mock;
+const mockResolveKueueStatus = jest.requireMock(
+  '@odh-dashboard/model-serving/shared/kueue/workloads',
+).resolveKueueStatusForInferenceService as jest.Mock;
 
 // Type helper for hook return value
 type DeploymentHookResult = [KServeDeployment[] | undefined, boolean, Error[] | undefined];
@@ -80,6 +97,21 @@ describe('useWatchDeployments', () => {
     mockUseWatchInferenceServices.mockReturnValue([mockInferenceServices, true, undefined]);
     mockUseWatchServingRuntimes.mockReturnValue([mockServingRuntimes, true, undefined]);
     mockUseWatchDeploymentPods.mockReturnValue([mockPods, true, undefined]);
+  });
+
+  it('should skip Workload lookup when Kueue enrichment is disabled', async () => {
+    const service = mockInferenceServiceK8sResource({ name: 'model-1', namespace: 'test-project' });
+    mockGetInferenceService.mockResolvedValue(service);
+    mockGetInferenceServicePods.mockResolvedValue([]);
+    mockResolveKueueStatus.mockResolvedValue(null);
+
+    await fetchDeploymentStatus('model-1', 'test-project', undefined, {
+      includeKueueStatus: false,
+    });
+
+    expect(mockGetInferenceService).toHaveBeenCalled();
+    expect(mockGetInferenceServicePods).toHaveBeenCalled();
+    expect(mockResolveKueueStatus).not.toHaveBeenCalled();
   });
 
   it('should return all deployments when no filterFn is provided', () => {

@@ -145,6 +145,15 @@ export const lifecycleExtensions: LLMDServingExtension[] = [
     },
   },
   {
+    type: 'model-serving.platform/fetch-deployment-status',
+    properties: {
+      platform: SupportedArea.LLMD_SERVING,
+      fetch: () =>
+        import('../src/deployments/fetchDeploymentStatus').then((m) => m.fetchDeploymentStatus),
+    },
+    flags: { required: [SupportedArea.LLMD_SERVING] },
+  },
+  {
     type: 'model-serving.platform/watch-deployments',
     properties: {
       platform: SupportedArea.LLMD_SERVING,

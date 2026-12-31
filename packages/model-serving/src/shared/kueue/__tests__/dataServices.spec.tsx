@@ -146,6 +146,7 @@ describe('optional serving queue services', () => {
       expect(result.current).toEqual({
         kueueStatusByDeploymentKey: {},
         isLoading: false,
+        error,
       });
       expect(getPendingWorkloads).not.toHaveBeenCalled();
     },

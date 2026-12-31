@@ -22,6 +22,7 @@ import { type Deployment } from '../../../extension-points';
  *                     and wait for it to load before allowing navigation.
  * @param initialData - Optional initial data to prefill data in the wizard.
  * @param returnRouteValue - Optional return route value to use instead of the current location pathname.
+ * @param options - Navigation options; replace replaces the current browser-history entry.
  * @returns A memoized navigation function that takes a project name and navigates
  *          to the deployment wizard with the appropriate state data.
  *
@@ -61,6 +62,7 @@ export const useNavigateToDeploymentWizard = (
   returnRouteValue?: string,
   cancelReturnRouteValue?: string,
   navSource?: DeployWizardNavSource,
+  options?: { replace?: boolean },
 ): ((projectName?: string, initialDataOnNavigate?: InitialWizardFormData | null) => void) => {
   const navigate: NavigateFunction = useNavigate();
   const trackEvent = useTrackEvent();
@@ -85,7 +87,12 @@ export const useNavigateToDeploymentWizard = (
 
   // Track pending navigation requests while waiting for form data to load
   const [pendingNavigate, setPendingNavigate] = React.useState<
-    { projectName?: string } | undefined
+    | {
+        projectName?: string;
+        initialData?: InitialWizardFormData | null;
+        deploymentUid?: string | null;
+      }
+    | undefined
   >(undefined);
 
   // Extract the navigation logic into a reusable callback
@@ -119,6 +126,7 @@ export const useNavigateToDeploymentWizard = (
       );
 
       navigate(getDeploymentWizardRoute(), {
+        replace: options?.replace ?? false,
         state: {
           initialData: mergedInitialData,
           existingDeployment: deployment,
@@ -136,6 +144,7 @@ export const useNavigateToDeploymentWizard = (
     },
     [
       navigate,
+      options?.replace,
       formData,
       initialData,
       deployment,
@@ -154,11 +163,19 @@ export const useNavigateToDeploymentWizard = (
 
   // Execute pending navigation when form data finishes loading
   React.useEffect(() => {
-    if (pendingNavigate && loaded) {
-      executeNavigation(pendingNavigate.projectName);
+    if (!pendingNavigate || !loaded) return;
+    if (
+      pendingNavigate.deploymentUid !== undefined &&
+      deployment?.model.metadata.uid !== pendingNavigate.deploymentUid
+    ) {
+      setPendingNavigate(undefined);
+      return;
+    }
+    if (pendingNavigate.deploymentUid === undefined || deployment) {
+      executeNavigation(pendingNavigate.projectName, pendingNavigate.initialData);
       setPendingNavigate(undefined);
     }
-  }, [pendingNavigate, loaded, executeNavigation]);
+  }, [pendingNavigate, loaded, deployment, executeNavigation]);
 
   // Memoize the navigation function to prevent unnecessary re-renders
   return React.useCallback(
@@ -176,7 +193,11 @@ export const useNavigateToDeploymentWizard = (
         console.info(
           'useNavigateToDeploymentWizard: Form data is still loading, navigation queued',
         );
-        setPendingNavigate({ projectName });
+        setPendingNavigate({
+          projectName,
+          initialData: initialDataOnNavigate,
+          deploymentUid: deployment.model.metadata.uid ?? null,
+        });
         return;
       }
 

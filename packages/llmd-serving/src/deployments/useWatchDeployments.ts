@@ -7,6 +7,7 @@ import { SupportedArea } from '@odh-dashboard/plugin-core/areas';
 import { getLLMdDeploymentEndpoints } from './endpoints';
 import { getPodLogRole } from './getPodLogRole';
 import { getLLMdDeploymentStatus, useLLMInferenceServicePods } from './status';
+import { isLLMDStatusPod } from './podLabels';
 import { useWatchLLMInferenceService } from '../api/LLMInferenceService';
 import { useWatchLLMInferenceServiceConfigs } from '../api/LLMInferenceServiceConfigs';
 import { type LLMdDeployment, type LLMInferenceServiceKind } from '../types';
@@ -44,12 +45,11 @@ export const useWatchDeployments = (
     hasLLMInferenceServices,
   );
 
-  const { kueueStatusByDeploymentKey, isLoading: kueueLoading } = useKueueStatusWithQueuePositions(
-    [],
-    project,
-    filteredLLMInferenceServices,
-    opts,
-  );
+  const {
+    kueueStatusByDeploymentKey,
+    isLoading: kueueLoading,
+    error: kueueError,
+  } = useKueueStatusWithQueuePositions([], project, filteredLLMInferenceServices, opts);
 
   const deployments = React.useMemo(() => {
     return filteredLLMInferenceServices.map((llmInferenceService) => {
@@ -63,9 +63,8 @@ export const useWatchDeployments = (
           return uid && role ? [[uid, role] as const] : [];
         }),
       );
-      const statusPods = modelPods.filter(
-        (pod) =>
-          pod.metadata.labels?.['app.kubernetes.io/component'] === 'llminferenceservice-workload',
+      const statusPods = modelPods.filter((pod) =>
+        isLLMDStatusPod(pod, llmInferenceService.metadata.name),
       );
 
       const matchingBaseRefConfig = llmInferenceService.spec.baseRefs?.find(
@@ -115,10 +114,13 @@ export const useWatchDeployments = (
   );
 
   const errors = React.useMemo(() => {
-    return [llmInferenceServiceError, llmInferenceServiceConfigsError, deploymentPodsError].filter(
-      (error): error is Error => Boolean(error),
-    );
-  }, [llmInferenceServiceError, llmInferenceServiceConfigsError, deploymentPodsError]);
+    return [
+      llmInferenceServiceError,
+      llmInferenceServiceConfigsError,
+      deploymentPodsError,
+      kueueError ? new Error(kueueError) : undefined,
+    ].filter((error): error is Error => Boolean(error));
+  }, [llmInferenceServiceError, llmInferenceServiceConfigsError, deploymentPodsError, kueueError]);
 
   return React.useMemo(
     () => [deployments, effectivelyLoaded, errors],

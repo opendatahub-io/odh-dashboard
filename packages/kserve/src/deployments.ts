@@ -83,12 +83,11 @@ export const useWatchDeployments = (
     hasInferenceServices,
   );
 
-  const { kueueStatusByDeploymentKey, isLoading: kueueLoading } = useKueueStatusWithQueuePositions(
-    filteredInferenceServices,
-    project,
-    [],
-    opts,
-  );
+  const {
+    kueueStatusByDeploymentKey,
+    isLoading: kueueLoading,
+    error: kueueError,
+  } = useKueueStatusWithQueuePositions(filteredInferenceServices, project, [], opts);
 
   const deployments: KServeDeployment[] = React.useMemo(
     () =>
@@ -140,10 +139,13 @@ export const useWatchDeployments = (
   );
 
   const errors = React.useMemo(() => {
-    return [inferenceServiceError, servingRuntimeError, deploymentPodsError].filter(
-      (error): error is Error => Boolean(error),
-    );
-  }, [inferenceServiceError, servingRuntimeError, deploymentPodsError]);
+    return [
+      inferenceServiceError,
+      servingRuntimeError,
+      deploymentPodsError,
+      kueueError ? new Error(kueueError) : undefined,
+    ].filter((error): error is Error => Boolean(error));
+  }, [inferenceServiceError, servingRuntimeError, deploymentPodsError, kueueError]);
 
   return [deployments, effectivelyLoaded, errors];
 };
@@ -152,15 +154,16 @@ export const fetchDeploymentStatus = async (
   name: string,
   namespace: string,
   opts?: K8sAPIOptions,
+  config?: { includeKueueStatus?: boolean },
 ): Promise<KServeDeployment | null> => {
   try {
     const inferenceService = await getInferenceService(name, namespace, opts);
 
     const deploymentPods = await getInferenceServicePods(name, namespace);
-    const kueueStatus = await resolveKueueStatusForInferenceService(
-      inferenceService,
-      deploymentPods,
-    );
+    const kueueStatus =
+      config?.includeKueueStatus !== false
+        ? await resolveKueueStatusForInferenceService(inferenceService, deploymentPods)
+        : null;
 
     const deployment: KServeDeployment = {
       modelServingPlatformId: SupportedArea.K_SERVE,
