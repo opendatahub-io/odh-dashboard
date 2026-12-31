@@ -35,19 +35,12 @@ import { fireFormTrackingEvent } from '#~/concepts/analyticsTracking/segmentIOUt
 import { PipelineRunExperimentsContext } from '#~/pages/pipelines/global/runs/PipelineRunExperimentsContext';
 import RestoreRunWithArchivedExperimentModal from '#~/pages/pipelines/global/runs/RestoreRunWithArchivedExperimentModal';
 import useMlflowExperiments from '#~/concepts/mlflow/hooks/useMlflowExperiments';
-import { useMlmdContextsByType } from '#~/concepts/pipelines/apiHooks/mlmd/useMlmdContextsByType';
-import { MlmdContextTypes } from '#~/concepts/pipelines/apiHooks/mlmd/types';
-import { useGetExecutionsByRuns } from '#~/concepts/pipelines/apiHooks/mlmd/useGetExecutionsByRuns';
+import { useNestedMlflowRuns } from '#~/concepts/pipelines/apiHooks/useNestedMlflowRuns';
+import { CompareRunArtifactsAlert } from '#~/concepts/pipelines/content/compareRuns/metricsSection/CompareRunArtifactsAlert';
 import { CustomMetricsColumnsModal } from './CustomMetricsColumnsModal';
 import { UnavailableMetricValue } from './UnavailableMetricValue';
 import { useMetricColumns } from './useMetricColumns';
-import {
-  extractMlflowNestedRuns,
-  filterByMlflowExperiment,
-  getMlflowExperimentId,
-  getMlflowRunId,
-} from './utils';
-import { MlflowNestedRun } from './types';
+import { filterByMlflowExperiment, getMlflowExperimentId, getMlflowRunId } from './utils';
 
 const emptyRuns: PipelineRunKF[] = [];
 
@@ -91,34 +84,19 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
     workspace: isMlflowAvailable ? namespace : '',
   });
   const { onClearFilters, ...filterToolbarProps } = usePipelineFilterSearchParams(setFilter);
-  const [contexts, , contextsError] = useMlmdContextsByType(MlmdContextTypes.RUN);
   const {
     metricsColumnNames,
     runs: runsWithMetrics,
     runArtifactsError,
     runArtifactsLoaded,
-  } = useMetricColumns(runWithoutMetrics, contexts, experiment?.experiment_id);
-  const [runExecutions, runExecutionsLoaded] = useGetExecutionsByRuns(
+    failedRunIds = [],
+    partialRunIds = [],
+    refreshRunArtifacts,
+  } = useMetricColumns(runWithoutMetrics, experiment?.experiment_id);
+  const { data: nestedRunsByRunId } = useNestedMlflowRuns(
     isMlflowAvailable ? runWithoutMetrics : emptyRuns,
-    contexts,
+    isMlflowAvailable,
   );
-  const nestedRunsByRunId = React.useMemo<Partial<Record<string, MlflowNestedRun[]>>>(() => {
-    if (!runExecutionsLoaded) {
-      return {};
-    }
-    const result: Partial<Record<string, MlflowNestedRun[]>> = {};
-    runExecutions.forEach((executionMap) => {
-      Object.entries(executionMap).forEach(([runId, executions]) => {
-        const run = runWithoutMetrics.find((r) => r.run_id === runId);
-        const rootMlflowRunId = run ? getMlflowRunId(run) : undefined;
-        const nested = extractMlflowNestedRuns(executions, rootMlflowRunId);
-        if (nested.length) {
-          result[runId] = nested;
-        }
-      });
-    });
-    return result;
-  }, [runExecutions, runExecutionsLoaded, runWithoutMetrics]);
 
   const mlflowFilter = getDataValue(filterToolbarProps.filterData[FilterOptions.MLFLOW_EXPERIMENT]);
   const runs = React.useMemo(
@@ -311,6 +289,12 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
 
   return (
     <>
+      <CompareRunArtifactsAlert
+        runs={runWithoutMetrics}
+        failedRunIds={failedRunIds}
+        partialRunIds={partialRunIds}
+        onRetry={refreshRunArtifacts}
+      />
       <TableBase
         {...checkboxTableProps}
         hasStickyColumns
@@ -383,7 +367,7 @@ const PipelineRunTable: React.FC<PipelineRunTableProps> = ({
             nestedMlflowRuns={nestedRunsByRunId[run.run_id]}
             customCells={visibleMetricsColumnNames.map((metricName: string) => (
               <Td key={metricName} dataLabel={metricName}>
-                {!runArtifactsLoaded && !runArtifactsError && !contextsError ? (
+                {!runArtifactsLoaded && !runArtifactsError ? (
                   <Skeleton />
                 ) : (
                   run.metrics.find((metric) => metric.name === metricName)?.value ?? (

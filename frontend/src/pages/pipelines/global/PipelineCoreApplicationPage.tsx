@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { ButtonVariant } from '@patternfly/react-core';
+import { ButtonVariant, Stack, StackItem } from '@patternfly/react-core';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import UnauthorizedError from '@odh-dashboard/ui-core/components/UnauthorizedError';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
@@ -20,6 +20,7 @@ export type PipelineCoreApplicationPageProps = {
   /** Custom domain name for 403 error messages (e.g., "pipeline runs", "artifacts") */
   accessDomain?: string;
   objectType?: ProjectObjectType;
+  headerNotice?: React.ReactNode;
 } & Omit<
   React.ComponentProps<typeof ApplicationsPage>,
   'loaded' | 'empty' | 'emptyStatePage' | 'headerContent' | 'provideChildrenPadding'
@@ -32,6 +33,7 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
   overrideTimeout = false,
   accessDomain = 'pipelines',
   objectType,
+  headerNotice,
   ...pageProps
 }) => {
   const { pipelinesServer, pipelineLoadError } = usePipelinesAPI();
@@ -42,6 +44,11 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
   const deprecationAlert = usePipelineExperimentDeprecationAlert(objectType) ? (
     <PipelineExperimentDeprecationAlert objectType={objectType} />
   ) : undefined;
+  const projectHeaderContent = isUnifiedProjectSelectorEnabled ? (
+    deprecationAlert
+  ) : (
+    <PipelineCoreProjectSelector getRedirectPath={getRedirectPath} objectType={objectType} />
+  );
 
   // Handle 403 errors with a specific message
   const loadErrorPage =
@@ -58,10 +65,13 @@ const PipelineCoreApplicationPage: React.FC<PipelineCoreApplicationPageProps> = 
       empty={!pipelinesServer.installed}
       emptyStatePage={<NoPipelineServer variant={ButtonVariant.primary} />}
       headerContent={
-        isUnifiedProjectSelectorEnabled ? (
-          deprecationAlert
+        headerNotice ? (
+          <Stack hasGutter>
+            {projectHeaderContent && <StackItem>{projectHeaderContent}</StackItem>}
+            <StackItem>{headerNotice}</StackItem>
+          </Stack>
         ) : (
-          <PipelineCoreProjectSelector getRedirectPath={getRedirectPath} objectType={objectType} />
+          projectHeaderContent
         )
       }
       provideChildrenPadding={!overrideChildPadding}

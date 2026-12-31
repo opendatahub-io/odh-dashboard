@@ -15,6 +15,9 @@ import GlobalPipelineRunsTabs from '#~/pages/pipelines/global/runs/GlobalPipelin
 import { PipelineRunType } from '#~/pages/pipelines/global/runs/types';
 import PipelineRunVersionsContextProvider from '#~/pages/pipelines/global/runs/PipelineRunVersionsContext';
 import PipelineRunExperimentsContextProvider from '#~/pages/pipelines/global/runs/PipelineRunExperimentsContext';
+import ExecutionRedirectNotice, {
+  useHasExecutionRedirectNotice,
+} from '#~/pages/pipelines/global/runs/ExecutionRedirectNotice';
 
 type GlobalPipelineRunsProps = {
   tab: PipelineRunType;
@@ -23,6 +26,7 @@ type GlobalPipelineRunsProps = {
 const GlobalPipelineRuns: React.FC<GlobalPipelineRunsProps> = ({ tab }) => {
   const pipelinesAPI = usePipelinesAPI();
   const { namespace } = pipelinesAPI;
+  const showExecutionRedirect = useHasExecutionRedirectNotice();
 
   return (
     <PipelineCoreApplicationPage
@@ -34,6 +38,7 @@ const GlobalPipelineRuns: React.FC<GlobalPipelineRunsProps> = ({ tab }) => {
       getRedirectPath={pipelineRunsBaseRoute}
       overrideTimeout
       accessDomain="pipeline runs"
+      headerNotice={showExecutionRedirect ? <ExecutionRedirectNotice /> : undefined}
     >
       <EnsureAPIAvailability>
         <EnsureCompatiblePipelineServer>

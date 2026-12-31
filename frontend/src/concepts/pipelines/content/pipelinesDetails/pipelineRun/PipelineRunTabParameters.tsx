@@ -10,7 +10,7 @@ import {
   DetailItem,
   renderDetailItems,
 } from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/utils';
-import { ExecutionDetailsPropertiesValueCode } from '#~/pages/pipelines/global/experiments/executions/details/ExecutionDetailsPropertiesValue';
+import TaskDetailsPropertiesValueCode from '#~/concepts/pipelines/content/pipelinesDetails/taskDetails/TaskDetailsPropertiesValueCode';
 import { NoValue } from '#~/components/NoValue';
 
 type PipelineRunTabParametersProps = {
@@ -78,21 +78,17 @@ const PipelineRunTabParameters: React.FC<PipelineRunTabParametersProps> = ({
             throw initialValue;
           }
           value = (
-            <ExecutionDetailsPropertiesValueCode code={JSON.stringify(jsonStringValue, null, 2)} />
+            <TaskDetailsPropertiesValueCode code={JSON.stringify(jsonStringValue, null, 2)} />
           );
         } catch {
           value = String(initialValue) || <NoValue />;
         }
         break;
       case InputDefinitionParameterType.LIST:
-        value = (
-          <ExecutionDetailsPropertiesValueCode code={JSON.stringify(initialValue, null, 2)} />
-        );
+        value = <TaskDetailsPropertiesValueCode code={JSON.stringify(initialValue, null, 2)} />;
         break;
       case InputDefinitionParameterType.STRUCT:
-        value = (
-          <ExecutionDetailsPropertiesValueCode code={JSON.stringify(initialValue, null, 2)} />
-        );
+        value = <TaskDetailsPropertiesValueCode code={JSON.stringify(initialValue, null, 2)} />;
         break;
       default:
         value = JSON.stringify(initialValue);

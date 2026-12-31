@@ -1,9 +1,8 @@
 /* eslint-disable camelcase */
 import {
-  mockGetArtifactsById,
-  mockGetArtifactsResponse,
-  mockedArtifactsResponse,
-} from '@odh-dashboard/internal/__mocks__/mlmd/mockGetArtifacts';
+  buildMockArtifactResourcesResponse,
+  mockedArtifactResources,
+} from '@odh-dashboard/internal/__mocks__/mockArtifactKF';
 import {
   buildMockPipeline,
   buildMockRunKF,
@@ -11,10 +10,12 @@ import {
   mockMetricsVisualizationVersion,
 } from '@odh-dashboard/internal/__mocks__';
 import { mockArtifactStorage } from '@odh-dashboard/internal/__mocks__/mockArtifactStorage';
-import { RuntimeStateKF } from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
+import {
+  PipelineArtifactTypeKF,
+  RuntimeStateKF,
+} from '@odh-dashboard/internal/concepts/pipelines/kfTypes';
 import { configIntercept, dspaIntercepts, projectsIntercept } from './intercepts';
 import { initMlmdIntercepts } from './mlmdUtils';
-import { verifyRelativeURL } from '../../../utils/url';
 import { pipelineRunDetails } from '../../../pages/pipelines';
 import {
   artifactDetails,
@@ -46,42 +47,38 @@ describe('Artifacts', () => {
     // CONVERTED to Jest: ArtifactsList.spec.tsx, ArtifactsTable.spec.tsx
 
     it('navigates to details page on Artifact name click', () => {
-      artifactsGlobal.visit(projectName);
-      artifactsTable.mockGetArtifacts(
+      artifactsTable.mockListArtifactResources(projectName, buildMockArtifactResourcesResponse());
+      artifactDetails.mockGetArtifactResource(
         projectName,
-        mockGetArtifactsResponse(mockedArtifactsResponse),
+        mockedArtifactResources[0].artifact_id,
+        mockedArtifactResources[0],
       );
       artifactsGlobal.visit(projectName);
       artifactsTable.getRowByName('scalar metrics').findName().find('a').click();
 
-      cy.url().should('include', `/develop-train/pipelines/artifacts/${projectName}/1`);
+      cy.url().should(
+        'include',
+        `/develop-train/pipelines/artifacts/${projectName}/${mockedArtifactResources[0].artifact_id}`,
+      );
+      cy.findByTestId('app-page-title').should('contain.text', 'scalar metrics');
     });
 
     // CONVERTED to Jest: ArtifactsTableRow.spec.tsx
 
     describe('filters data by', () => {
       beforeEach(() => {
-        artifactsTable.mockGetArtifacts(
-          projectName,
-          mockGetArtifactsResponse(mockedArtifactsResponse),
-          3,
-        );
+        artifactsTable.mockListArtifactResources(projectName, buildMockArtifactResourcesResponse());
         artifactsGlobal.visit(projectName);
         artifactsTable.findRows().should('have.length', 7);
       });
 
       it('name', () => {
         artifactsGlobal.selectFilterByName('Artifact');
-        artifactsTable.mockGetArtifacts(
+        artifactsTable.mockListArtifactResources(
           projectName,
-          mockGetArtifactsResponse({
-            artifacts: mockedArtifactsResponse.artifacts.filter(
-              (mockArtifact) =>
-                Object.entries(mockArtifact.customProperties).length !== 0 &&
-                mockArtifact.customProperties.display_name.stringValue?.includes('metrics'),
-            ),
-          }),
-          1,
+          buildMockArtifactResourcesResponse(
+            mockedArtifactResources.filter((artifact) => artifact.name.includes('metrics')),
+          ),
         );
         artifactsGlobal.findFilterFieldInput().type('metrics');
         artifactsTable.findRows().should('have.length', 4);
@@ -91,33 +88,31 @@ describe('Artifacts', () => {
 
       it('ID', () => {
         artifactsGlobal.selectFilterByName('ID');
-        artifactsTable.mockGetArtifacts(
+        artifactsTable.mockListArtifactResources(
           projectName,
-          mockGetArtifactsResponse({
-            artifacts: mockedArtifactsResponse.artifacts.filter(
-              (mockArtifact) => mockArtifact.id === 4,
+          buildMockArtifactResourcesResponse(
+            mockedArtifactResources.filter(
+              (artifact) => artifact.artifact_id === 'artifact-uuid-4',
             ),
-          }),
-          1,
+          ),
         );
-        artifactsGlobal.findFilterFieldInput().type('4');
+        artifactsGlobal.findFilterFieldInput().type('artifact-uuid-4');
         artifactsTable.findRows().should('have.length', 1);
         artifactsTable.getRowByName('confusion matrix').find().should('be.visible');
       });
 
       it('Type', () => {
         artifactsGlobal.selectFilterByName('Type');
-        artifactsTable.mockGetArtifacts(
+        artifactsTable.mockListArtifactResources(
           projectName,
-          mockGetArtifactsResponse({
-            artifacts: mockedArtifactsResponse.artifacts.filter(
-              (mockArtifact) => mockArtifact.type === 'system.Metrics',
+          buildMockArtifactResourcesResponse(
+            mockedArtifactResources.filter(
+              (artifact) => artifact.type === PipelineArtifactTypeKF.METRIC,
             ),
-          }),
-          1,
+          ),
         );
         artifactsGlobal.findFilterField().click();
-        artifactsGlobal.selectFilterType('system.Metrics');
+        artifactsGlobal.selectFilterType('Metric');
         artifactsTable.findRows().should('have.length', 2);
         artifactsTable.getRowByName('scalar metrics').find().should('be.visible');
       });
@@ -134,37 +129,27 @@ describe('Artifacts', () => {
     // - "redirect from v2 to v3 route" -> covered by v2Redirect.spec.tsx wildcard redirect tests
 
     it('renders the project navigator link', () => {
-      artifactDetails.mockGetArtifactById(
+      artifactDetails.mockGetArtifactResource(
         projectName,
-        mockGetArtifactsById({
-          artifacts: [mockedArtifactsResponse.artifacts[0]],
-          artifactTypes: [],
-        }),
+        mockedArtifactResources[0].artifact_id,
+        mockedArtifactResources[0],
       );
-      artifactDetails.visit(projectName, 'metrics', '1');
+      artifactDetails.visit(projectName, 'scalar metrics', mockedArtifactResources[0].artifact_id);
       artifactDetails.findProjectNavigatorLink().should('exist');
     });
 
-    it('shows Overview tab content', () => {
-      artifactDetails.mockGetArtifactById(
+    it('shows REST artifact metadata without a duplicate metric value', () => {
+      artifactDetails.mockGetArtifactResource(
         projectName,
-        mockGetArtifactsById({
-          artifacts: [mockedArtifactsResponse.artifacts[0]],
-          artifactTypes: [],
-        }),
+        mockedArtifactResources[0].artifact_id,
+        mockedArtifactResources[0],
       );
-      artifactDetails.visit(projectName, 'metrics', '1');
-      artifactDetails.findDatasetItemByLabel('URI').next().should('include.text', '-');
-      artifactDetails.findCustomPropItemByLabel('accuracy').next().should('have.text', '92');
-      artifactDetails
-        .findCustomPropItemByLabel('display_name')
-        .next()
-        .should('have.text', 'scalar metrics');
-      artifactDetails.findReferenceTable().should('exist');
-      artifactDetails.findPipelineLink('runs/details/test-run');
-      artifactDetails.findExecutionLink('execution/211');
-      artifactDetails.findExecutionLink('execution/211').click();
-      verifyRelativeURL('/develop-train/pipelines/executions/test-project-name/211');
+      artifactDetails.visit(projectName, 'scalar metrics', mockedArtifactResources[0].artifact_id);
+      artifactDetails.findDatasetItemByLabel('URI').next().should('include.text', '—');
+      artifactDetails.findMetadataSection().should('contain.text', 'accuracy');
+      artifactDetails.findMetadataSection().should('contain.text', '92');
+      cy.findByTestId('artifact-value-section').should('not.exist');
+      artifactDetails.findMetadataSection().should('not.contain.text', '_kfp_schema_version');
     });
   });
 

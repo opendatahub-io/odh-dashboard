@@ -80,8 +80,10 @@ import type { PrometheusQueryRangeResponse } from '@odh-dashboard/ui-core/types/
 import type { IntegrationAppStatus } from '@odh-dashboard/plugin-core/integrations';
 import type {
   ArgoWorkflowPipelineVersion,
+  ArtifactKF,
   ExperimentKF,
   GoogleRpcStatusKF,
+  ListArtifactsResponseKF,
   ListExperimentsResponseKF,
   ListPipelineRecurringRunsResourceKF,
   ListPipelineRunsResourceKF,
@@ -787,6 +789,16 @@ declare global {
             path: { filename: string };
           },
           response: OdhResponse<SecretKind>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts',
+          options: { path: { namespace: string; serviceName: string }; times?: number },
+          response: OdhResponse<ListArtifactsResponseKF>,
+        ) => Cypress.Chainable<null>) &
+        ((
+          type: 'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',
+          options: { path: { namespace: string; serviceName: string; artifactId: string } },
+          response: OdhResponse<ArtifactKF>,
         ) => Cypress.Chainable<null>) &
         ((
           type: 'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',

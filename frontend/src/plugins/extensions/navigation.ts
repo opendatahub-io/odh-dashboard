@@ -142,19 +142,6 @@ const extensions: (NavExtension | TabRoutePageExtension)[] = [
     },
   },
   {
-    type: 'app.navigation/href',
-    flags: {
-      required: [SupportedArea.DS_PIPELINES],
-    },
-    properties: {
-      id: 'executions',
-      title: 'Executions',
-      href: '/develop-train/pipelines/executions',
-      section: 'pipelines',
-      path: '/develop-train/pipelines/executions/*',
-    },
-  },
-  {
     type: 'app.navigation/section',
     properties: {
       id: 'observe-and-monitor',

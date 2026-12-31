@@ -1,8 +1,11 @@
 /* eslint-disable camelcase */
 import { buildMockRunKF } from '#~/__mocks__/mockRunKF';
 import { buildMockRecurringRunKF } from '#~/__mocks__/mockRecurringRunKF';
-import { PluginStateKF } from '#~/concepts/pipelines/kfTypes';
-import { Execution, Value } from '#~/third_party/mlmd';
+import {
+  PipelineArtifactTypeKF,
+  PipelineTaskKF,
+  PluginStateKF,
+} from '#~/concepts/pipelines/kfTypes';
 import {
   extractMlflowNestedRuns,
   filterByMlflowExperiment,
@@ -10,6 +13,7 @@ import {
   getMlflowExperimentNameFromRun,
   getMlflowPluginOutput,
   getMlflowRunId,
+  isPipelineRunRegistered,
 } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 
 describe('getMlflowExperimentNameFromRun', () => {
@@ -408,26 +412,22 @@ describe('getMlflowRunId', () => {
   });
 });
 
-const createMockExecution = (taskName: string, mlflowRunId?: string): Execution => {
-  const exec = new Execution();
-  const nameVal = new Value();
-  exec.getCustomPropertiesMap().set('task_name', nameVal.setStringValue(taskName));
-  if (mlflowRunId) {
-    const runIdVal = new Value();
-    exec
-      .getCustomPropertiesMap()
-      .set('plugins.mlflow.run_id', runIdVal.setStringValue(mlflowRunId));
-  }
-  return exec;
-};
+const taskWithMlflowId = (name: string, mlflowRunId?: unknown): PipelineTaskKF => ({
+  task_id: name || 'unnamed',
+  run_id: 'run-1',
+  name,
+  status_metadata:
+    mlflowRunId === undefined
+      ? undefined
+      : { custom_properties: { 'plugins.mlflow.run_id': mlflowRunId } },
+});
 
 describe('extractMlflowNestedRuns', () => {
-  it('should extract nested runs from executions', () => {
-    const executions = [
-      createMockExecution('train-step', 'nested-1'),
-      createMockExecution('eval-step', 'nested-2'),
-    ];
-    const result = extractMlflowNestedRuns(executions);
+  it('should extract nested runs from task custom properties', () => {
+    const result = extractMlflowNestedRuns([
+      taskWithMlflowId('train-step', 'nested-1'),
+      taskWithMlflowId('eval-step', 'nested-2'),
+    ]);
     expect(result).toEqual([
       { taskName: 'train-step', mlflowRunId: 'nested-1' },
       { taskName: 'eval-step', mlflowRunId: 'nested-2' },
@@ -435,50 +435,71 @@ describe('extractMlflowNestedRuns', () => {
   });
 
   it('should exclude the root run ID', () => {
-    const executions = [
-      createMockExecution('root-step', 'root-id'),
-      createMockExecution('train-step', 'nested-1'),
-    ];
-    const result = extractMlflowNestedRuns(executions, 'root-id');
+    const result = extractMlflowNestedRuns(
+      [taskWithMlflowId('root-step', 'root-id'), taskWithMlflowId('train-step', 'nested-1')],
+      'root-id',
+    );
     expect(result).toEqual([{ taskName: 'train-step', mlflowRunId: 'nested-1' }]);
   });
 
-  it('should skip executions without mlflow run ID', () => {
-    const executions = [
-      createMockExecution('no-mlflow-step'),
-      createMockExecution('train-step', 'nested-1'),
-    ];
-    const result = extractMlflowNestedRuns(executions);
+  it('should skip tasks without a string mlflow run ID', () => {
+    const result = extractMlflowNestedRuns([
+      taskWithMlflowId('no-mlflow-step'),
+      taskWithMlflowId('numeric-id', 12),
+      taskWithMlflowId('train-step', 'nested-1'),
+    ]);
     expect(result).toEqual([{ taskName: 'train-step', mlflowRunId: 'nested-1' }]);
   });
 
-  it('should skip executions without task name', () => {
-    const exec = new Execution();
-    const runIdVal = new Value();
-    exec
-      .getCustomPropertiesMap()
-      .set('plugins.mlflow.run_id', runIdVal.setStringValue('orphan-id'));
-    const result = extractMlflowNestedRuns([exec]);
-    expect(result).toEqual([]);
+  it('should skip a task with no name', () => {
+    expect(extractMlflowNestedRuns([taskWithMlflowId('', 'orphan-id')])).toEqual([]);
   });
 
-  it('should return empty array for empty executions', () => {
+  it('should return empty array for an empty task list', () => {
     expect(extractMlflowNestedRuns([])).toEqual([]);
   });
 
-  it('should return empty array when all executions match root run ID', () => {
-    const executions = [createMockExecution('root-step', 'root-id')];
-    const result = extractMlflowNestedRuns(executions, 'root-id');
-    expect(result).toEqual([]);
+  it('should return empty array when every task matches the root run ID', () => {
+    expect(extractMlflowNestedRuns([taskWithMlflowId('root-step', 'root-id')], 'root-id')).toEqual(
+      [],
+    );
   });
 
   it('should include all nested runs when no root run ID is provided', () => {
-    const executions = [
-      createMockExecution('step-1', 'run-1'),
-      createMockExecution('step-2', 'run-2'),
-      createMockExecution('step-3', 'run-3'),
-    ];
-    const result = extractMlflowNestedRuns(executions);
-    expect(result).toHaveLength(3);
+    expect(
+      extractMlflowNestedRuns([
+        taskWithMlflowId('step-1', 'run-1'),
+        taskWithMlflowId('step-2', 'run-2'),
+        taskWithMlflowId('step-3', 'run-3'),
+      ]),
+    ).toHaveLength(3);
+  });
+});
+
+describe('isPipelineRunRegistered', () => {
+  it('should be true when artifact metadata names a registered model', () => {
+    expect(
+      isPipelineRunRegistered([
+        {
+          artifact_id: 'model-1',
+          name: 'model',
+          type: PipelineArtifactTypeKF.MODEL,
+          metadata: { registeredModelName: 'model-1' },
+        },
+      ]),
+    ).toBe(true);
+  });
+
+  it('should be false when no artifact is registered', () => {
+    expect(
+      isPipelineRunRegistered([
+        {
+          artifact_id: 'metrics-1',
+          name: 'metrics',
+          type: PipelineArtifactTypeKF.METRIC,
+          metadata: { accuracy: 0.91 },
+        },
+      ]),
+    ).toBe(false);
   });
 });

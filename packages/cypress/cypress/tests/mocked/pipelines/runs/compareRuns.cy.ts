@@ -33,7 +33,6 @@ import {
   compareRunsMetricsContent,
 } from '../../../../pages/pipelines/compareRuns';
 import { appChrome } from '../../../../pages/appChrome';
-import { initMlmdIntercepts } from '../mlmdUtils';
 import {
   interceptDSPAMlflowIntegration,
   interceptMlflowStatus,
@@ -381,7 +380,7 @@ describe('Compare runs', () => {
 
         compareRunsMetricsContent
           .findScalarMetricsTabContent()
-          .findScalarMetricsColumnByName('Execution name > Artifact name')
+          .findScalarMetricsColumnByName('Task > Artifact')
           .should('exist');
         compareRunsMetricsContent
           .findScalarMetricsTabContent()
@@ -408,11 +407,11 @@ describe('Compare runs', () => {
         compareRunsMetricsContent
           .findScalarMetricsTabContent()
           .findScalarMetricCell('displayName', 1)
-          .should('contain.text', '"metrics"');
+          .should('contain.text', 'metrics');
         compareRunsMetricsContent
           .findScalarMetricsTabContent()
           .findScalarMetricCell('displayName', 2)
-          .should('contain.text', '"metrics"');
+          .should('contain.text', 'metrics');
       });
 
       it('displays confusion matrix data based on selections from Run list', () => {
@@ -445,25 +444,6 @@ describe('Compare runs', () => {
         const content = compareRunsMetricsContent.findRocCurveTabContent();
         content.findRocCurveSearchBar().type('invalid');
         content.findRocCurveTableEmptyState().should('exist');
-      });
-    });
-    describe('Metrics', () => {
-      beforeEach(() => {
-        initIntercepts({});
-        compareRunsGlobal.visit(projectName, [mockRun.run_id, mockRun2.run_id, mockRun3.run_id]);
-        cy.interceptOdh(
-          'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',
-          {
-            query: { view: 'RENDER' },
-            path: { namespace: projectName, serviceName: 'dspa', artifactId: '16' },
-          },
-          mockArtifactStorage({ namespace: projectName }),
-        );
-        cy.intercept(
-          'GET',
-          'https://test.s3.dualstack.us-east-1.amazonaws.com/metrics-visualization-pipeline/5e873c64-39fa-4dd4-83db-eff0cdd1e274/html-visualization/html_artifact?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=AKIAYQPE7PSILMBBLXMO%2F20240808%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20240808T070034Z\u0026X-Amz-Expires=15\u0026X-Amz-SignedHeaders=host\u0026response-content-disposition=attachment%3B%20filename%3D%22%22\u0026X-Amz-Signature=de39ee684dd606e75da3b07c1b9f0820f7442ea7a037ae1bffccea9e33610ea9',
-          '<html>helloWorld',
-        );
       });
 
       it('display markdown based on selections from Run list', () => {
@@ -668,5 +648,151 @@ const initIntercepts = ({ noMetrics }: InterceptsType) => {
     mockRun3,
   );
 
-  initMlmdIntercepts(projectName, { noMetrics });
+  [mockRun, mockRun2, mockRun3].forEach((run) => {
+    cy.intercept(
+      {
+        method: 'GET',
+        pathname: `/api/service/pipelines/${projectName}/dspa/apis/v2beta1/runs/${run.run_id}/tasks`,
+      },
+      noMetrics ? { tasks: [] } : { tasks: compareMetricTasks(run.run_id) },
+    );
+  });
+
+  if (!noMetrics) {
+    // Download has no URL, so markdown compare iframes the render URL.
+    cy.interceptOdh(
+      'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',
+      {
+        query: { view: 'DOWNLOAD' },
+        path: { namespace: projectName, serviceName: 'dspa', artifactId: '16' },
+      },
+      mockArtifactStorage({ namespace: projectName, artifactId: '16', download_url: '' }),
+    );
+    cy.interceptOdh(
+      'GET /api/service/pipelines/:namespace/:serviceName/apis/v2beta1/artifacts/:artifactId',
+      {
+        query: { view: 'RENDER' },
+        path: { namespace: projectName, serviceName: 'dspa', artifactId: '16' },
+      },
+      mockArtifactStorage({ namespace: projectName, artifactId: '16' }),
+    );
+    cy.intercept(
+      'GET',
+      'https://test.s3.dualstack.us-east-1.amazonaws.com/metrics-visualization-pipeline/5e873c64-39fa-4dd4-83db-eff0cdd1e274/html-visualization/html_artifact?X-Amz-Algorithm=AWS4-HMAC-SHA256\u0026X-Amz-Credential=AKIAYQPE7PSILMBBLXMO%2F20240808%2Fus-east-1%2Fs3%2Faws4_request\u0026X-Amz-Date=20240808T070034Z\u0026X-Amz-Expires=15\u0026X-Amz-SignedHeaders=host\u0026response-content-disposition=attachment%3B%20filename%3D%22%22\u0026X-Amz-Signature=de39ee684dd606e75da3b07c1b9f0820f7442ea7a037ae1bffccea9e33610ea9',
+      '<html>helloWorld',
+    );
+  }
 };
+
+const confidenceMetrics = {
+  list: [
+    { confidenceThreshold: 2, falsePositiveRate: 0, recall: 0 },
+    { confidenceThreshold: 1, falsePositiveRate: 0, recall: 0.33962264150943394 },
+    { confidenceThreshold: 0, falsePositiveRate: 0, recall: 0.6037735849056604 },
+    { confidenceThreshold: 0.8, falsePositiveRate: 0, recall: 0.8490566037735849 },
+    { confidenceThreshold: 0.6, falsePositiveRate: 0, recall: 0.8867924528301887 },
+    { confidenceThreshold: 0.5, falsePositiveRate: 0.0125, recall: 0.9245283018867925 },
+    { confidenceThreshold: 0.4, falsePositiveRate: 0.075, recall: 0.9622641509433962 },
+    { confidenceThreshold: 0.3, falsePositiveRate: 0.0875, recall: 1 },
+    { confidenceThreshold: 0.2, falsePositiveRate: 0.2375, recall: 1 },
+    { confidenceThreshold: 0.1, falsePositiveRate: 0.475, recall: 1 },
+    { confidenceThreshold: 0, falsePositiveRate: 1, recall: 1 },
+  ],
+};
+
+const compareMetricTasks = (runId: string) => [
+  {
+    name: 'digit-classification',
+    task_id: `${runId}-digit`,
+    run_id: runId,
+    outputs: {
+      artifacts: [
+        {
+          type: 'OUTPUT',
+          artifact_key: 'metrics',
+          artifacts: [
+            {
+              artifact_id: '7',
+              name: 'metrics',
+              type: 'Metric',
+              metadata: { accuracy: 92, displayName: 'metrics' },
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'iris-sgdclassifier',
+    task_id: `${runId}-iris`,
+    run_id: runId,
+    outputs: {
+      artifacts: [
+        {
+          type: 'OUTPUT',
+          artifact_key: 'metrics',
+          artifacts: [
+            {
+              artifact_id: '8',
+              name: 'metrics',
+              type: 'ClassificationMetric',
+              metadata: {
+                displayName: 'metrics',
+                confusionMatrix: {
+                  annotationSpecs: [
+                    { displayName: 'Setosa' },
+                    { displayName: 'Versicolour' },
+                    { displayName: 'Virginica' },
+                  ],
+                  rows: [{ row: [38, 0, 0] }, { row: [2, 19, 9] }, { row: [1, 17, 19] }],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'wine-classification',
+    task_id: `${runId}-wine`,
+    run_id: runId,
+    outputs: {
+      artifacts: [
+        {
+          type: 'OUTPUT',
+          artifact_key: 'metrics',
+          artifacts: [
+            {
+              artifact_id: '9',
+              name: 'metrics',
+              type: 'ClassificationMetric',
+              metadata: { displayName: 'metrics', confidenceMetrics },
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'markdown-visualization',
+    task_id: `${runId}-markdown`,
+    run_id: runId,
+    outputs: {
+      artifacts: [
+        {
+          type: 'OUTPUT',
+          artifact_key: 'markdown_artifact',
+          artifacts: [
+            {
+              artifact_id: '16',
+              name: 'markdown_artifact',
+              type: 'Markdown',
+              metadata: { displayName: 'markdown_artifact' },
+            },
+          ],
+        },
+      ],
+    },
+  },
+];

@@ -6,6 +6,10 @@ import { MemoryRouter } from 'react-router-dom';
 import type { SecretKind } from '@odh-dashboard/k8s-core';
 import { createSecret, deleteSecret } from '@odh-dashboard/k8s-core/api/secrets';
 import { SupportedArea, useIsAreaAvailable } from '@odh-dashboard/plugin-core/areas';
+import {
+  NotificationResponseStatus,
+  NotificationWatcherContext,
+} from '@odh-dashboard/ui-core/contexts/NotificationWatcherContext';
 import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import useRunFormData from '#~/concepts/pipelines/content/createRun/useRunFormData';
 import { handleSubmit } from '#~/concepts/pipelines/content/createRun/submitUtils';
@@ -32,6 +36,7 @@ import {
 } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/types';
 import { InferenceServiceStorageType } from '#~/pages/modelServing/screens/types';
 import type { ModelCustomizationFormData } from '#~/concepts/pipelines/content/modelCustomizationForm/modelCustomizationFormSchema/validationUtils';
+import { RuntimeStateKF } from '#~/concepts/pipelines/kfTypes';
 import { buildMockExperimentKF, buildMockPipeline, buildMockPipelineVersion } from '#~/__mocks__';
 
 jest.mock('@odh-dashboard/plugin-core/areas', () => ({
@@ -89,6 +94,9 @@ const mockIsFilledRunFormData = jest.mocked(isFilledRunFormData);
 const mockUseNotification = jest.mocked(useNotification);
 const mockNotificationError = jest.fn();
 const mockNotificationInfo = jest.fn();
+const mockGetPipelineRun = jest.fn();
+const mockListArtifactTasks = jest.fn();
+const mockGetArtifactResource = jest.fn();
 
 // The real allSettled implementation, used to prove a partially created pair still rolls back.
 const actualCreateTeacherJudgeSecrets = jest.requireActual<
@@ -260,10 +268,16 @@ const setupMocks = () => {
         status: area === SupportedArea.UNIFIED_PROJECT_SELECTOR,
       } as ReturnType<typeof useIsAreaAvailable>),
   );
+  mockGetPipelineRun.mockReset();
+  mockListArtifactTasks.mockReset();
+  mockGetArtifactResource.mockReset();
   mockUsePipelinesAPI.mockReturnValue({
-    api: { getPipelineRun: jest.fn() },
+    api: {
+      getPipelineRun: mockGetPipelineRun,
+      listArtifactTasks: mockListArtifactTasks,
+      getArtifactResource: mockGetArtifactResource,
+    },
     namespace: 'project-a',
-    metadataStoreServiceClient: { getArtifacts: jest.fn() },
   } as unknown as ReturnType<typeof usePipelinesAPI>);
   // The fine-tuning payload has no run group of its own, so the hook is stubbed to keep the
   // filled-form check from short-circuiting the submit before the stale-result guard.
@@ -570,5 +584,92 @@ describe('FineTunePageFooter secret rollback', () => {
 
     expect(onSuccess).not.toHaveBeenCalled();
     expect(mockNotificationInfo).not.toHaveBeenCalled();
+  });
+});
+
+const registeredModelArtifact = {
+  artifact_id: 'model-1',
+  name: 'model',
+  metadata: {
+    registeredModelName: 'ft-model',
+    modelRegistryName: 'registry',
+    modelVersionId: 'version-1',
+    registeredModelId: 'registered-1',
+  },
+};
+
+const renderWatchedFooter = (registerNotification: jest.Mock) =>
+  render(
+    <MemoryRouter>
+      <NotificationWatcherContext.Provider
+        value={{ registerNotification, unregisterNotification: jest.fn() }}
+      >
+        <Harness showFooter />
+      </NotificationWatcherContext.Provider>
+    </MemoryRouter>,
+  );
+
+const completionCallback = async (registerNotification: jest.Mock) => {
+  fireEvent.click(screen.getByTestId('model-customization-submit-button'));
+  await waitFor(() => expect(registerNotification).toHaveBeenCalledTimes(1));
+  const registered: unknown = registerNotification.mock.calls[0]?.[0];
+  if (
+    typeof registered !== 'object' ||
+    registered === null ||
+    !('callback' in registered) ||
+    typeof registered.callback !== 'function'
+  ) {
+    throw new Error('completion watcher was not registered');
+  }
+  return registered.callback(new AbortController().signal);
+};
+
+describe('FineTunePageFooter completion notice', () => {
+  const mockRegisterNotification = jest.fn();
+
+  beforeEach(() => {
+    setupMocks();
+    mockRegisterNotification.mockReset();
+  });
+
+  it('should open the model registry when the registered model artifact loads', async () => {
+    mockGetPipelineRun.mockResolvedValue({ state: RuntimeStateKF.SUCCEEDED });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [{ artifact_id: 'model-1' }],
+    });
+    mockGetArtifactResource.mockResolvedValue(registeredModelArtifact);
+
+    renderWatchedFooter(mockRegisterNotification);
+
+    const result = await completionCallback(mockRegisterNotification);
+
+    expect(mockListArtifactTasks).toHaveBeenCalledWith(expect.anything(), {
+      runIds: ['run-1'],
+      pageSize: 100,
+      pageToken: undefined,
+    });
+    expect(mockGetArtifactResource).toHaveBeenCalledWith(expect.anything(), 'model-1');
+    expect(result.status).toBe(NotificationResponseStatus.SUCCESS);
+    expect(result.actions?.[0]?.title).toBe('View in model registry');
+  });
+
+  it('should keep the run-details notice when an artifact request fails', async () => {
+    const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    mockGetPipelineRun.mockResolvedValue({ state: RuntimeStateKF.SUCCEEDED });
+    mockListArtifactTasks.mockResolvedValue({
+      artifact_tasks: [{ artifact_id: 'model-1' }],
+    });
+    mockGetArtifactResource.mockRejectedValue(new Error('artifact unavailable'));
+
+    try {
+      renderWatchedFooter(mockRegisterNotification);
+
+      const result = await completionCallback(mockRegisterNotification);
+
+      expect(result.status).toBe(NotificationResponseStatus.SUCCESS);
+      expect(result.actions?.[0]?.title).toBe('View run details');
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
   });
 });

@@ -204,6 +204,7 @@ type RenderLoaderOptions = {
   workingProjects?: { name: string }[];
   workingProjectStatus?: WorkingProjectStatus;
   strict?: boolean;
+  preserveExecutionRedirect?: boolean;
 };
 
 const defaultWorkingProjects = [{ name: 'project-a' }, { name: 'project-b' }];
@@ -236,11 +237,13 @@ const buildTree = ({
   projects = buildProjects(['project-a', 'project-b']),
   preferredProject = null,
   strict = false,
+  preserveExecutionRedirect = false,
 }: RenderLoaderOptions) => {
   const loaderElement = (
     <GlobalPipelineCoreLoader
       title="Pipelines"
       strict={strict}
+      preserveExecutionRedirect={preserveExecutionRedirect}
       getInvalidRedirectPath={getInvalidRedirectPath}
     />
   );
@@ -314,6 +317,20 @@ describe('GlobalPipelineCoreLoader', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetMountCounters();
+  });
+
+  it('preserves an execution redirect marker when resolving a namespace-less Runs bookmark', async () => {
+    renderLoader({
+      entry: '/pipelines?executionRedirect=detail',
+      preserveExecutionRedirect: true,
+    });
+
+    expect(await screen.findByTestId('pipelines-content')).toBeInTheDocument();
+    expectPath('/pipelines/project-a');
+    expect(screen.getByTestId('location')).toHaveAttribute(
+      'data-search',
+      '?executionRedirect=detail',
+    );
   });
 
   describe.each([

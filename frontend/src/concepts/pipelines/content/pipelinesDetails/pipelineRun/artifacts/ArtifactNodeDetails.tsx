@@ -1,5 +1,4 @@
 import React from 'react';
-import { Link } from 'react-router-dom';
 
 import {
   Title,
@@ -13,8 +12,6 @@ import {
 } from '@patternfly/react-core';
 
 import { Artifact } from '#~/third_party/mlmd';
-import { artifactsDetailsRoute } from '#~/routes/pipelines/artifacts';
-import { usePipelinesAPI } from '#~/concepts/pipelines/context';
 import { getArtifactName } from '#~/pages/pipelines/global/experiments/artifacts/utils';
 import PipelinesTableRowTime from '#~/concepts/pipelines/content/tables/PipelinesTableRowTime';
 import PipelineRunDrawerRightContent from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/PipelineRunDrawerRightContent';
@@ -31,7 +28,6 @@ export const ArtifactNodeDetails: React.FC<ArtifactNodeDetailsProps> = ({
   artifact,
   upstreamTaskName,
 }) => {
-  const { namespace } = usePipelinesAPI();
   const artifactName = getArtifactName(artifact);
 
   return (
@@ -49,9 +45,7 @@ export const ArtifactNodeDetails: React.FC<ArtifactNodeDetailsProps> = ({
               <DescriptionListDescription>{upstreamTaskName}</DescriptionListDescription>
 
               <DescriptionListTerm>Artifact name</DescriptionListTerm>
-              <DescriptionListDescription>
-                <Link to={artifactsDetailsRoute(namespace, artifact.getId())}>{artifactName}</Link>
-              </DescriptionListDescription>
+              <DescriptionListDescription>{artifactName}</DescriptionListDescription>
 
               <DescriptionListTerm>Artifact type</DescriptionListTerm>
               <DescriptionListDescription>{artifact.getType()}</DescriptionListDescription>

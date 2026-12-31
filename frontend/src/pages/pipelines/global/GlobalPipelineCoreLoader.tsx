@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Navigate, Outlet, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useLocation, useParams } from 'react-router-dom';
 import { ApplicationsPage } from '@odh-dashboard/ui-core';
 import { getStoredPreferredProject } from '@odh-dashboard/ui-core/context/getStoredPreferredProject';
 import InvalidProject from '@odh-dashboard/ui-core/components/InvalidProject';
@@ -22,6 +22,7 @@ type EmptyStateProps = 'emptyStatePage' | 'empty';
 
 type GlobalPipelineCoreLoaderProps = {
   strict?: boolean;
+  preserveExecutionRedirect?: boolean;
   getInvalidRedirectPath: (namespace: string) => string;
   objectType?: ProjectObjectType;
 } & Omit<
@@ -33,11 +34,13 @@ type ApplicationPageRenderState = Pick<ApplicationPageProps, EmptyStateProps>;
 
 const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
   strict = false,
+  preserveExecutionRedirect = false,
   getInvalidRedirectPath,
   objectType,
   ...applicationPageProps
 }) => {
   const { namespace } = useParams<{ namespace: string }>();
+  const { search } = useLocation();
   const { projects, preferredProject } = React.useContext(ProjectsContext);
   const storedProject = getStoredPreferredProject(projects);
   const isUnifiedProjectSelectorEnabled = useIsAreaAvailable(
@@ -66,7 +69,7 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
     enabled: routeSyncEnabled,
     getProjectPath: getInvalidRedirectPath,
     registerProjectRouteSync: routeSyncEnabled ? registerProjectRouteSync : undefined,
-    // Pipeline route suffixes carry resource ids (runs, artifacts, executions, definitions), so a
+    // Pipeline route suffixes carry resource ids (runs, artifacts, definitions), so a
     // project switch must land on the section base route instead of another project's resource.
     preserveRouteState: false,
   });
@@ -142,7 +145,14 @@ const GlobalPipelineCoreLoader: React.FC<GlobalPipelineCoreLoaderProps> = ({
 
     if (!strict && redirectProjectName) {
       // Redirect the namespace suffix into the URL
-      return <Navigate to={getInvalidRedirectPath(redirectProjectName)} replace />;
+      const marker = preserveExecutionRedirect
+        ? new URLSearchParams(search).get('executionRedirect')
+        : null;
+      const redirectSearch =
+        marker === 'list' || marker === 'detail' ? `?executionRedirect=${marker}` : '';
+      return (
+        <Navigate to={`${getInvalidRedirectPath(redirectProjectName)}${redirectSearch}`} replace />
+      );
     }
 
     renderStateProps = {

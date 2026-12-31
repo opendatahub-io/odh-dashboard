@@ -84,6 +84,31 @@ export const isMetricsArtifactType = (artifactType?: string): boolean =>
   artifactType === ArtifactType.MARKDOWN ||
   artifactType === ArtifactType.SLICED_CLASSIFICATION_METRICS;
 
+const metadataString = (
+  metadata: Record<string, unknown> | undefined,
+  key: string,
+): string | undefined => {
+  const value = metadata?.[key];
+  return typeof value === 'string' && value.length > 0 ? value : undefined;
+};
+
+/** Registered-model fields stored on a REST artifact's metadata. */
+export const getRegisteredModelData = (
+  metadata?: Record<string, unknown>,
+): PipelineRunArtifactModelData | undefined => {
+  const registeredModelName = metadataString(metadata, 'registeredModelName');
+  if (!registeredModelName) {
+    return undefined;
+  }
+  return {
+    registeredModelName,
+    modelRegistryName: metadataString(metadata, 'modelRegistryName'),
+    modelVersionName: metadataString(metadata, 'modelVersionName'),
+    modelVersionId: metadataString(metadata, 'modelVersionId'),
+    registeredModelId: metadataString(metadata, 'registeredModelId'),
+  };
+};
+
 export const getArtifactModelData = (artifact?: Artifact): PipelineRunArtifactModelData => {
   if (!artifact) {
     return {};

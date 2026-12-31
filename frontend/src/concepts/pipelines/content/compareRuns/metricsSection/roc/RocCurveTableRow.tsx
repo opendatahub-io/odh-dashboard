@@ -4,30 +4,30 @@ import { ChartLegend } from '@patternfly/react-charts/victory';
 import { CheckboxTd } from '#~/components/table';
 import { RocCurveChartColorScale } from '#~/concepts/pipelines/content/artifacts/charts/ROCCurve';
 import {
-  getFullArtifactPathLabel,
-  getLinkedArtifactId,
+  getCompareArtifactId,
+  getCompareArtifactLabel,
 } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
-import { FullArtifactPathsAndConfig } from './types';
+import { RocArtifactConfig } from './types';
 
 type RocCurveTableRowProps = {
   isChecked: boolean;
   onToggleCheck: () => void;
-  fullArtifactPathAndConfig: FullArtifactPathsAndConfig;
+  fullArtifactPathAndConfig: RocArtifactConfig;
 };
 
 const RocCurveTableRow: React.FC<RocCurveTableRowProps> = ({
   isChecked,
   onToggleCheck,
-  fullArtifactPathAndConfig: { fullArtifactPath, config },
+  fullArtifactPathAndConfig: { artifact, config },
 }) => (
   <Tr>
     <CheckboxTd
-      id={getLinkedArtifactId(fullArtifactPath.linkedArtifact)}
+      id={getCompareArtifactId(artifact)}
       isChecked={isChecked}
       onToggle={onToggleCheck}
     />
-    <Td dataLabel="Execution name > Artifact name">{getFullArtifactPathLabel(fullArtifactPath)}</Td>
-    <Td dataLabel="Run name">{fullArtifactPath.run.display_name}</Td>
+    <Td dataLabel="Task > Artifact">{getCompareArtifactLabel(artifact)}</Td>
+    <Td dataLabel="Run name">{artifact.run.display_name}</Td>
     <Td dataLabel="Curve legend">
       <ChartLegend
         responsive={false}

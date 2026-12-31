@@ -5,11 +5,37 @@ import SelectedNodeInputOutputTab from '#~/concepts/pipelines/content/pipelinesD
 import LogsTab from '#~/concepts/pipelines/content/pipelinesDetails/pipelineRun/runLogs/LogsTab';
 import './PipelineRunDrawer.scss';
 import { PipelineTask } from '#~/concepts/pipelines/topology';
-import { PipelineRunKF } from '#~/concepts/pipelines/kfTypes';
-import { Execution } from '#~/third_party/mlmd';
+import {
+  ArtifactTaskKF,
+  ExecutionStateKF,
+  PipelineRunKF,
+  PipelineTaskKF,
+  TaskStateKF,
+} from '#~/concepts/pipelines/kfTypes';
+import useGetTaskById from '#~/concepts/pipelines/apiHooks/useGetTaskById';
+import { isPipelineRunFinished } from '#~/concepts/pipelines/apiHooks/usePipelineRunById';
+import { POLL_INTERVAL } from '#~/utilities/const';
 import useIsMlflowPipelinesAvailable from '#~/concepts/mlflow/hooks/useIsMlflowPipelinesAvailable';
 import { getMlflowExperimentId } from '#~/concepts/pipelines/content/tables/pipelineRun/utils';
 import { renderDetailItems } from './utils';
+
+const terminalTaskState = (state?: TaskStateKF): boolean =>
+  state === TaskStateKF.SUCCEEDED ||
+  state === TaskStateKF.FAILED ||
+  state === TaskStateKF.SKIPPED ||
+  state === TaskStateKF.CACHED;
+
+/** Prefer a finished list record when the detail request failed and left an older snapshot. */
+export const taskForInputOutput = (
+  taskDetail: PipelineTaskKF | null | undefined,
+  runtimeTask: PipelineTaskKF | undefined,
+  taskError: Error | undefined,
+): PipelineTaskKF | undefined => {
+  if (taskError && runtimeTask && terminalTaskState(runtimeTask.state)) {
+    return runtimeTask;
+  }
+  return taskDetail ?? runtimeTask;
+};
 
 enum PipelineRunNodeTab {
   INPUT_OUTPUT = 'inputoutput',
@@ -20,32 +46,37 @@ enum PipelineRunNodeTab {
 
 type PipelineRunDrawerRightTabsProps = {
   task: PipelineTask;
-  executions: Execution[];
   run?: PipelineRunKF | null;
+  runtimeTask?: PipelineTaskKF;
+  artifactTasks?: ArtifactTaskKF[];
+  artifactTasksLoaded?: boolean;
+  artifactTasksError?: Error;
 };
 
 const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
   task,
-  executions,
   run,
+  runtimeTask,
+  artifactTasks,
+  artifactTasksLoaded,
+  artifactTasksError,
 }) => {
   const { available: isMlflowAvailable } = useIsMlflowPipelinesAvailable();
   const hasNoInputsOutputs = !task.inputs && !task.outputs;
   const [selection, setSelection] = React.useState<string>(
     hasNoInputsOutputs ? PipelineRunNodeTab.DETAILS : PipelineRunNodeTab.INPUT_OUTPUT,
   );
-  const taskExecution = executions.find(
-    (e) => e.getCustomPropertiesMap().get('task_name')?.getStringValue() === task.name,
+  const { data: taskDetail, error: taskError } = useGetTaskById(
+    run?.run_id,
+    runtimeTask?.task_id,
+    !run || isPipelineRunFinished(run) ? 0 : POLL_INTERVAL,
   );
-
-  const isCachedTask = !!taskExecution
-    ?.getCustomPropertiesMap()
-    .get('cached_execution_id')
-    ?.getStringValue();
-
-  const mlflowRunId = isMlflowAvailable
-    ? taskExecution?.getCustomPropertiesMap().get('plugins.mlflow.run_id')?.getStringValue()
-    : undefined;
+  const ioTask = taskForInputOutput(taskDetail, runtimeTask, taskError);
+  const isCachedTask =
+    task.status?.state === ExecutionStateKF.CACHED || ioTask?.state === TaskStateKF.CACHED;
+  const mlflowValue = ioTask?.status_metadata?.custom_properties?.['plugins.mlflow.run_id'];
+  const mlflowRunId =
+    isMlflowAvailable && typeof mlflowValue === 'string' ? mlflowValue : undefined;
 
   const mlflowExperimentId = isMlflowAvailable && run ? getMlflowExperimentId(run) : undefined;
 
@@ -53,7 +84,15 @@ const PipelineRunDrawerRightTabs: React.FC<PipelineRunDrawerRightTabsProps> = ({
     [PipelineRunNodeTab.INPUT_OUTPUT]: {
       title: 'Input/Output',
       isDisabled: hasNoInputsOutputs,
-      content: <SelectedNodeInputOutputTab task={task} execution={taskExecution?.toObject()} />,
+      content: (
+        <SelectedNodeInputOutputTab
+          task={task}
+          runtimeTask={ioTask}
+          artifactTasks={artifactTasks}
+          artifactTasksLoaded={artifactTasksLoaded}
+          taskError={taskError ?? artifactTasksError}
+        />
+      ),
     },
     [PipelineRunNodeTab.DETAILS]: {
       title: 'Task details',

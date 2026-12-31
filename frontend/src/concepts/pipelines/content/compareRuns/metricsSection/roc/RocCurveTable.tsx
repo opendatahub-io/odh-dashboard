@@ -2,18 +2,16 @@ import * as React from 'react';
 import { TextInput, ToolbarItem } from '@patternfly/react-core';
 import { DashboardEmptyTableView, Table } from '@odh-dashboard/ui-core';
 import { useCheckboxTableBase } from '#~/components/table';
-import { getLinkedArtifactId } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
+import { getCompareArtifactId } from '#~/concepts/pipelines/content/compareRuns/metricsSection/utils';
 import RocCurveTableRow from './RocCurveTableRow';
 import { rocCurveColumns } from './const';
-import { FullArtifactPathsAndConfig } from './types';
+import { RocArtifactConfig } from './types';
 
-type RocCurveTableBaseProps = ReturnType<
-  typeof useCheckboxTableBase<FullArtifactPathsAndConfig>
-> & {
-  fullArtifactPaths: FullArtifactPathsAndConfig[];
+type RocCurveTableBaseProps = ReturnType<typeof useCheckboxTableBase<RocArtifactConfig>> & {
+  fullArtifactPaths: RocArtifactConfig[];
   setSearch: (search: string) => void;
-  isSelected: (id: FullArtifactPathsAndConfig) => boolean;
-  toggleSelection: (id: FullArtifactPathsAndConfig) => void;
+  isSelected: (id: RocArtifactConfig) => boolean;
+  toggleSelection: (id: RocArtifactConfig) => void;
 };
 
 const RocCurveTable: React.FC<RocCurveTableBaseProps> = ({
@@ -41,7 +39,7 @@ const RocCurveTable: React.FC<RocCurveTableBaseProps> = ({
     }
     rowRenderer={(fullArtifactPathAndConfig) => (
       <RocCurveTableRow
-        key={getLinkedArtifactId(fullArtifactPathAndConfig.fullArtifactPath.linkedArtifact)}
+        key={getCompareArtifactId(fullArtifactPathAndConfig.artifact)}
         isChecked={isSelected(fullArtifactPathAndConfig)}
         onToggleCheck={() => toggleSelection(fullArtifactPathAndConfig)}
         fullArtifactPathAndConfig={fullArtifactPathAndConfig}
