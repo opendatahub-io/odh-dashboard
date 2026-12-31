@@ -96,6 +96,19 @@ const CatalogSourceLabelToggle: React.FC<CatalogSourceLabelToggleProps> = ({
     getLabelDisplayNameOverride,
   ]);
 
+  React.useEffect(() => {
+    const active = document.activeElement;
+    if (!(active instanceof HTMLElement)) {
+      return;
+    }
+    if (!active.classList.contains('pf-v6-c-toggle-group__button')) {
+      return;
+    }
+    if (active.getAttribute('aria-pressed') === 'false') {
+      active.blur();
+    }
+  }, [selectedSourceLabel]);
+
   if (!catalogSources) {
     return null;
   }

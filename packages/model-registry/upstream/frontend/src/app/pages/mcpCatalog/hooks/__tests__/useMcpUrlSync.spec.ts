@@ -1,14 +1,20 @@
 import '@testing-library/jest-dom';
 import { renderHook, act } from '@testing-library/react';
 import * as React from 'react';
-import { MemoryRouter, useSearchParams } from 'react-router-dom';
+import { MemoryRouter, useNavigationType, useSearchParams } from 'react-router-dom';
 import { useMcpUrlSync } from '~/app/pages/mcpCatalog/hooks/useMcpUrlSync';
 
 const searchParamsRef = { current: new URLSearchParams() };
+const navigationTypeRef = { current: 'POP' as ReturnType<typeof useNavigationType> };
 
 function SearchParamsCapture({ children }: { children: React.ReactNode }) {
   const [params] = useSearchParams();
   searchParamsRef.current = params;
+  return React.createElement(React.Fragment, null, children);
+}
+
+function NavigationTypeCapture({ children }: { children: React.ReactNode }) {
+  navigationTypeRef.current = useNavigationType();
   return React.createElement(React.Fragment, null, children);
 }
 
@@ -17,7 +23,11 @@ function createWrapper(initialEntry = '/') {
     React.createElement(
       MemoryRouter,
       { initialEntries: [initialEntry] },
-      React.createElement(SearchParamsCapture, null, children),
+      React.createElement(
+        NavigationTypeCapture,
+        null,
+        React.createElement(SearchParamsCapture, null, children),
+      ),
     );
   Wrapper.displayName = 'TestRouterWrapper';
   return Wrapper;
@@ -106,5 +116,82 @@ describe('useMcpUrlSync', () => {
     expect(params.get('q')).toBeNull();
     expect(params.get('source')).toBeNull();
     expect(params.get('deploymentMode')).toBeNull();
+  });
+
+  it('pushes history when source changes', () => {
+    const { result } = renderHook(() => useMcpUrlSync(), {
+      wrapper: createWrapper('/'),
+    });
+    act(() => {
+      result.current.syncToUrl({
+        searchQuery: '',
+        selectedSourceLabel: 'partners',
+        filters: {},
+      });
+    });
+    expect(navigationTypeRef.current).toBe('PUSH');
+    expect(getSearchParams().get('source')).toBe('partners');
+  });
+
+  it('pushes history when source is cleared', () => {
+    const { result } = renderHook(() => useMcpUrlSync(), {
+      wrapper: createWrapper('/?source=partners'),
+    });
+    act(() => {
+      result.current.syncToUrl({
+        searchQuery: '',
+        selectedSourceLabel: undefined,
+        filters: {},
+      });
+    });
+    expect(navigationTypeRef.current).toBe('PUSH');
+    expect(getSearchParams().get('source')).toBeNull();
+  });
+
+  it('pushes history when switching source', () => {
+    const { result } = renderHook(() => useMcpUrlSync(), {
+      wrapper: createWrapper('/?source=partners'),
+    });
+    act(() => {
+      result.current.syncToUrl({
+        searchQuery: '',
+        selectedSourceLabel: 'other',
+        filters: {},
+      });
+    });
+    expect(navigationTypeRef.current).toBe('PUSH');
+    expect(getSearchParams().get('source')).toBe('other');
+  });
+
+  it('replaces history when only search changes', () => {
+    const { result } = renderHook(() => useMcpUrlSync(), {
+      wrapper: createWrapper('/?source=partners'),
+    });
+    act(() => {
+      result.current.syncToUrl({
+        searchQuery: 'nginx',
+        selectedSourceLabel: 'partners',
+        filters: {},
+      });
+    });
+    expect(navigationTypeRef.current).toBe('REPLACE');
+    expect(getSearchParams().get('q')).toBe('nginx');
+    expect(getSearchParams().get('source')).toBe('partners');
+  });
+
+  it('replaces history when only filters change', () => {
+    const { result } = renderHook(() => useMcpUrlSync(), {
+      wrapper: createWrapper('/?source=partners'),
+    });
+    act(() => {
+      result.current.syncToUrl({
+        searchQuery: '',
+        selectedSourceLabel: 'partners',
+        filters: { deploymentMode: ['Local'] },
+      });
+    });
+    expect(navigationTypeRef.current).toBe('REPLACE');
+    expect(getSearchParams().get('deploymentMode')).toBe('Local');
+    expect(getSearchParams().get('source')).toBe('partners');
   });
 });
